@@ -1,0 +1,159 @@
+<mxfile host="app.diagrams.net" modified="2026-12-22T14:30:00.000Z" agent="EvalDiff" version="24.0.0" type="device">
+  <diagram id="evaldiff-e2e-flow" name="EvalDiff End-to-End Architecture">
+    <mxGraphModel dx="1420" dy="860" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="EvalDiff (.NET 10) — Fluxo End-to-End da Arquitetura (Clean Architecture + Package-by-Feature)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#1F2937;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1100" height="35" as="geometry" />
+        </mxCell>
+
+        <!-- Layer Containers -->
+        <mxCell id="layer-clients" value="1. Clientes / Entrada" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#F3F4F6;strokeColor=#9CA3AF;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="210" height="460" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-api" value="2. EvalDiff.Api (Minimal APIs)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#EFF6FF;strokeColor=#3B82F6;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="290" y="80" width="240" height="460" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-app" value="3. EvalDiff.Application (Package-by-Feature)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ECFDF5;strokeColor=#10B981;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="570" y="80" width="380" height="460" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-domain" value="4. EvalDiff.Domain (0 Dependências Externas)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#FEF3C7;strokeColor=#F59E0B;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="570" y="580" width="380" height="190" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-infra" value="5. EvalDiff.Infrastructure (Mundo Externo)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#F5F3FF;strokeColor=#8B5CF6;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="990" y="80" width="280" height="690" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-external" value="6. Serviços Externos &amp; Banco" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#FFF1F2;strokeColor=#F43F5E;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="80" width="240" height="690" as="geometry" />
+        </mxCell>
+
+        <!-- Client Nodes -->
+        <mxCell id="client-ui" value="Frontend Web&#xa;(Angular / React)&#xa;HTTP REST + JSON" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4B5563;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="65" y="140" width="160" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="client-cli" value="EvalDiff.Cli&#xa;(GitHub Actions / Terminal)&#xa;Release Gate CI/CD" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4B5563;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="65" y="290" width="160" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- API Nodes -->
+        <mxCell id="api-middleware" value="GlobalExceptionHandler&#xa;+ ProblemDetails (RFC 7807)&#xa;+ /health" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="315" y="130" width="190" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="api-endpoints" value="Endpoints Modulares&#xa;(IEndpointModule)&#xa;• DatasetEndpoints&#xa;• EvalRunEndpoints&#xa;POST /api/v1/runs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2563EB;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="315" y="240" width="190" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="api-result" value="ResultExtensions&#xa;Result&lt;T&gt; -&gt; HTTP 200/201&#xa;ou 400/404 ProblemDetails" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="315" y="395" width="190" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- Application Nodes -->
+        <mxCell id="app-dispatcher-if" value="IRunDispatcher (Interface)&#xa;V1: InMemoryRunDispatcher&#xa;V3: Queue/Worker (Redis/RabbitMQ)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="595" y="130" width="330" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="app-eval-svc" value="EvaluationService (Motor de Eval)&#xa;1. Busca Dataset + TestCases&#xa;2. Controla concorrência (SemaphoreSlim)&#xa;3. Chama ILlmClient via ILlmClientFactory&#xa;4. Roda cadeia de IEvaluator&#xa;5. Persiste tudo via IUnitOfWork" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#059669;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="595" y="235" width="330" height="125" as="geometry" />
+        </mxCell>
+
+        <mxCell id="app-evaluators" value="Evaluators (Strategy Pattern)&#xa;• ValidJsonEvaluator ($0)&#xa;• ContainsExpectedEvaluator ($0)&#xa;• LlmJudgeEvaluator (PASS/FAIL)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="595" y="395" width="180" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="app-datasets" value="Datasets Context&#xa;• DatasetService&#xa;• IDatasetRepository&#xa;• DatasetDtos" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="790" y="395" width="135" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Domain Nodes -->
+        <mxCell id="domain-entities" value="Entidades Encapsuladas (BaseEntity)&#xa;• Dataset &amp; TestCase (private set + Create)&#xa;• EvalRun (MarkRunning, Complete, PassRate, p95)&#xa;• EvalCaseResult (CostUsd em decimal, LatencyMs)&#xa;• Result&lt;T&gt; &amp; Error" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D97706;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="595" y="625" width="330" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- Infrastructure Nodes -->
+        <mxCell id="infra-dispatcher" value="Dispatch&#xa;• V1: InMemoryRunDispatcher&#xa;• V3: Background Worker + Fila&#xa;  (Redis / RabbitMQ)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#7C3AED;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1015" y="130" width="230" height="85" as="geometry" />
+        </mxCell>
+
+        <mxCell id="infra-providers" value="Providers (ILlmClientFactory)&#xa;• FakeLlmClient ($0 CI/Testes)&#xa;• GeminiLlmClient (V1)&#xa;• OpenAiLlmClient (V1)&#xa;• BedrockLlmClient (V2)&#xa;+ IOptions&lt;T&gt; + Polly Retry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="1015" y="255" width="230" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="infra-persistence" value="Persistence (EF Core + Npgsql)&#xa;• AppDbContext (IUnitOfWork)&#xa;• DatasetRepository&#xa;• EvalRunRepository&#xa;• IEntityTypeConfiguration&lt;T&gt;&#xa;  (Fluent API + jsonb)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="1015" y="450" width="230" height="130" as="geometry" />
+        </mxCell>
+
+        <!-- External Nodes -->
+        <mxCell id="ext-queue" value="(Futuro V3)&#xa;Redis / RabbitMQ&#xa;Fila de Execução" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#FFF1F2;strokeColor=#E11D48;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1335" y="135" width="190" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ext-llms" value="APIs de IA (HTTP/JSON)&#xa;• Google Gemini&#xa;• OpenAI&#xa;• Amazon Bedrock" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1335" y="275" width="190" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ext-postgres" value="PostgreSQL 17&#xa;(localhost:5432 / db: evaldiff)&#xa;• datasets&#xa;• test_cases&#xa;• eval_runs&#xa;• eval_case_results (jsonb)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1335" y="445" width="190" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows (Numbered End-to-End Flow) -->
+        <mxCell id="e1" value="1. POST /api/v1/runs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#1D4ED8;fontSize=11;fontStyle=1;" edge="1" parent="1" source="client-ui" target="api-endpoints">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1b" value="HTTP ou Core direto" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;strokeColor=#4B5563;fontSize=10;" edge="1" parent="1" source="client-cli" target="api-endpoints">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e2" value="2. DispatchAsync()" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=11;fontStyle=1;" edge="1" parent="1" source="api-endpoints" target="app-dispatcher-if">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e3" value="3. Executa (V1) ou Enfileira (V3)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;" edge="1" parent="1" source="app-dispatcher-if" target="infra-dispatcher">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e3b" value="V3 (opcional)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;strokeColor=#E11D48;fontSize=10;" edge="1" parent="1" source="infra-dispatcher" target="ext-queue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e4" value="4. ExecuteRunAsync()" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=11;fontStyle=1;" edge="1" parent="1" source="infra-dispatcher" target="app-eval-svc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e5" value="5. Resolve modelo e chama IA" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;fontStyle=1;" edge="1" parent="1" source="app-eval-svc" target="infra-providers">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e6" value="6. HTTP POST" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#E11D48;fontSize=10;fontStyle=1;" edge="1" parent="1" source="infra-providers" target="ext-llms">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e7" value="7. Avalia saída" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=10;fontStyle=1;" edge="1" parent="1" source="app-eval-svc" target="app-evaluators">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e8" value="8. Regras &amp; PassRate/p95" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#D97706;fontSize=10;fontStyle=1;" edge="1" parent="1" source="app-eval-svc" target="domain-entities">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e9" value="9. Repositórios + IUnitOfWork" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;fontStyle=1;" edge="1" parent="1" source="app-eval-svc" target="infra-persistence">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e10" value="10. SQL (Transação Atômica)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#E11D48;fontSize=10;fontStyle=1;" edge="1" parent="1" source="infra-persistence" target="ext-postgres">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
