@@ -1,0 +1,145 @@
+<mxfile host="app.diagrams.net" modified="2026-12-22T15:10:00.000Z" agent="EvalDiff" version="24.0.0" type="device">
+  <diagram id="evaldiff-v3" name="V3 - Completa (Escala, Seguranca e Observabilidade)">
+    <mxGraphModel dx="1520" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1750" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="v3-title" value="EvalDiff — Arquitetura V3 (Completa / Robusta — Workers Distribuídos, Red Teaming, Traces OTel &amp; Rigor Estatístico)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#111827;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1450" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-sub" value="Evolução sem reescrever o Domain/Application: troca InMemoryDispatcher por Fila + Worker Pool + Token-Bucket + Red Teaming (OWASP) + OTel Trace Inspector + pgvector + pass@k + Cohen's Kappa" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#4B5563;" vertex="1" parent="1">
+          <mxGeometry x="40" y="52" width="1500" height="22" as="geometry" />
+        </mxCell>
+
+        <!-- Layer Containers -->
+        <mxCell id="v3-l-clients" value="1. Plataforma Visual &amp; CI/CD" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#F3F4F6;strokeColor=#9CA3AF;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="95" width="230" height="500" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-l-api" value="2. EvalDiff.Api (Control Plane)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#EFF6FF;strokeColor=#3B82F6;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="310" y="95" width="240" height="500" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-l-broker" value="3. Mensageria &amp; Workers" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#FFF7ED;strokeColor=#EA580C;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="590" y="95" width="270" height="500" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-l-app" value="4. EvalDiff.Application + Domain (Mesmo Core Limpo!)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ECFDF5;strokeColor=#10B981;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="900" y="95" width="370" height="690" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-l-ext" value="5. Infra Externa, Alvo &amp; Dados" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#FFF1F2;strokeColor=#F43F5E;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="95" width="340" height="690" as="geometry" />
+        </mxCell>
+
+        <!-- Clients -->
+        <mxCell id="v3-ui" value="Frontend Web Completo&#xa;• Matriz A/B + Gráfico Pareto&#xa;  (Qualidade x p95 x Custo)&#xa;• Trace Inspector em Árvore&#xa;• Dashboard Red Teaming (ASR)&#xa;• Data Flywheel (1 clique:&#xa;  Falha -&gt; Novo Caso de Teste)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4B5563;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="58" y="145" width="195" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-cli" value="EvalDiff.Cli + GitHub Actions&#xa;• Release Gate YAML&#xa;• Bloqueia PR se:&#xa;  - Acurácia cair&#xa;  - Ataque passar (ASR &gt; 0)&#xa;  - Custo/1k reqs ou p95 subir" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4B5563;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="58" y="340" width="195" height="135" as="geometry" />
+        </mxCell>
+
+        <!-- API -->
+        <mxCell id="v3-ep" value="Minimal APIs Modulares&#xa;• /api/v1/datasets&#xa;• /api/v1/runs (202 Accepted)&#xa;• /api/v1/runs/{id}/stream (SSE)&#xa;• /api/v1/redteam&#xa;+ ProblemDetails RFC 7807" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2563EB;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="330" y="145" width="200" height="140" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-qdisp" value="QueueRunDispatcher&#xa;(Implementa IRunDispatcher)&#xa;Publica jobs na fila sem&#xa;bloquear a requisição HTTP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="330" y="320" width="200" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-otel" value="OTel Trace Ingestor&#xa;Recebe Spans OpenTelemetry&#xa;(GenAI Semantic Conventions)&#xa;Prompt -&gt; RAG -&gt; Tool -&gt; Output" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="330" y="450" width="200" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Broker & Workers -->
+        <mxCell id="v3-mq" value="Message Broker&#xa;(Redis Streams / RabbitMQ)&#xa;• Fan-out de centenas de casos&#xa;• Dead-Letter Queue (DLQ)&#xa;• Sobrevive a quedas" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#EA580C;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="615" y="145" width="220" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-worker" value="EvalDiff.Worker Pool&#xa;(Escalável Horizontalmente)&#xa;• Token-Bucket Rate Limiter&#xa;  (TPM / RPM por provedor)&#xa;• Polly Retry + Circuit Breaker&#xa;• Execução k-trials (pass@k)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="615" y="290" width="220" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-redteam" value="Red Team Worker&#xa;(OWASP LLM Top 10)&#xa;• Prompt Injection (Direta/Indireta)&#xa;• System Prompt Leakage (Canary)&#xa;• Tool Argument Abuse" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#DC2626;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="615" y="450" width="220" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- Application + Domain -->
+        <mxCell id="v3-evals" value="Avaliadores em 3 Camadas (Strategy)&#xa;1. Determinístico ($0): JSON, Tool Call, SLA&#xa;2. Semântico (pgvector): Similaridade + Clusters&#xa;3. LLM-as-a-Judge Binário (PASS/FAIL + CoT)&#xa;   + Calibração Golden Set (Cohen's Kappa)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#059669;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="925" y="145" width="320" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-stats" value="Motor Estatístico &amp; Release Gate&#xa;• pass@k e Variância (Não-determinismo)&#xa;• Comparador A/B (Regressões exatas)&#xa;• FinOps: Custo decimal USD / 1.000 reqs&#xa;• Latência p50 / p95 e Taxa de Ataque (ASR)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="925" y="305" width="320" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-prov" value="Multi-Provider Gateway (Factory + Polly)&#xa;• GeminiLlmClient • OpenAiLlmClient&#xa;• Amazon Bedrock (BedrockLlmClient)&#xa;• FakeLlmClient ($0 no CI)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#7C3AED;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="925" y="455" width="320" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-dom" value="EvalDiff.Domain (Inalterado desde V1!)&#xa;• Dataset, TestCase, EvalRun, EvalCaseResult&#xa;• TraceSpan, RedTeamAttack, GatePolicy&#xa;• Result&lt;T&gt; + ArchitectureTests em CI" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="925" y="585" width="320" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- External -->
+        <mxCell id="v3-target" value="Target Agent / App RAG Real&#xa;• Busca Vetorial (Chunks)&#xa;• Chamada de Tools / APIs&#xa;• Emite Traces OpenTelemetry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=11;fontStyle=1;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="145" width="280" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-llms" value="Provedores de IA em Produção&#xa;• Google Gemini API&#xa;• OpenAI API&#xa;• Amazon Bedrock (Claude / Llama / Nova)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="310" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v3-pg" value="PostgreSQL 17 + pgvector&#xa;• datasets / test_cases&#xa;• eval_runs / eval_case_results&#xa;• trace_spans (jsonb — árvore OTel)&#xa;• redteam_reports (ASR)&#xa;• embeddings (pgvector — clusterização)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="485" width="280" height="185" as="geometry" />
+        </mxCell>
+
+        <!-- Flow Arrows -->
+        <mxCell id="v3-e1" value="1. Dispara Run / Gate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#1D4ED8;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-ui" target="v3-ep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e1b" value="PR CI/CD" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#1D4ED8;fontSize=10;" edge="1" parent="1" source="v3-cli" target="v3-ep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e2" value="2. Enfileira (202)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#2563EB;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-ep" target="v3-qdisp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e3" value="3. Publica Jobs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#EA580C;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-qdisp" target="v3-mq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e4" value="4. Consome com Rate Limit" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#EA580C;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-mq" target="v3-worker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e4b" value="Ataques" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#DC2626;fontSize=10;" edge="1" parent="1" source="v3-mq" target="v3-redteam">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e5" value="5. Executa Avaliadores" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-worker" target="v3-evals">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e6" value="6. Testa Agente Alvo" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#E11D48;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-evals" target="v3-target">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e7" value="7. Chama Juiz / Modelos" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-prov" target="v3-llms">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v3-e8" value="8. Spans OTel" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;strokeWidth=2;strokeColor=#2563EB;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-target" target="v3-otel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1690" y="200" />
+              <mxPoint x="1690" y="830" />
+              <mxPoint x="430" y="830" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v3-e9" value="9. Persiste Runs, Traces &amp; Vetores" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#E11D48;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v3-stats" target="v3-pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
