@@ -1,0 +1,32 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+coverage/
+*.nupkg
+*.snupkg
+
+## Secrets & Local Config
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.*.Local.json
+
+## Node / Frontend
+node_modules/
+dist/
+.angular/
+.next/
+npm-debug.log*
+
+## OS / Editors
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
