@@ -4,17 +4,15 @@
 
 *(English version: [README.md](README.md))*
 
-## Objetivo
-Colocar IA em produção é rápido; garantir que uma mudança de prompt ou troca de modelo não quebrou casos críticos, aumentou a latência (`p95`) ou explodiu o custo é o verdadeiro desafio. O **EvalDiff** aplica rigor de Engenharia de Software (testes de regressão, comparação A/B e CI/CD) a sistemas de IA aplicada.
+## Arquitetura (.NET 10 — Clean Architecture 4 Camadas + Package-by-Feature)
+- `src/EvalDiff.Domain` — Zero dependências externas: entidades encapsuladas organizadas por contexto (`Datasets/`, `Evaluations/`), `Result<T>` e `Error`.
+- `src/EvalDiff.Application` — Organizada por **Contexto / Feature** (`Datasets/`, `Evaluations/`, `Providers/`), reunindo serviço, interfaces e DTOs de cada contexto.
+- `src/EvalDiff.Infrastructure` — EF Core + PostgreSQL 17 (`IEntityTypeConfiguration<T>`), adapters de provedores de LLM (`FakeLlmClient`, futuros Gemini/OpenAI/Bedrock) e `InMemoryRunDispatcher`.
+- `src/EvalDiff.Api` — **MVC Controllers** magros (`/api/v1/datasets`, `/api/v1/runs`), `ApiControllerBase` com `ProblemDetails` (RFC 7807), `GlobalExceptionHandler` e `/health`.
+- `src/EvalDiff.Cli` — CLI para pipelines de CI/CD reutilizando `Application` e `Infrastructure`.
+- `tests/EvalDiff.UnitTests` — Testes unitários a **R$ 0** + **ArchitectureTests** garantindo as fronteiras entre camadas automaticamente.
 
-## Arquitetura (.NET 10 — Clean Architecture Pragmática)
-- `src/EvalDiff.Api` — Endpoints HTTP (Minimal APIs), contratos Request/Response, `ProblemDetails` (RFC 7807) e `/health`.
-- `src/EvalDiff.Core` — Entidades encapsuladas, `Result<T>`, interfaces (`ILlmClient`, `IEvaluator`, `IUnitOfWork`, `IRunDispatcher`) e o Motor de Avaliação (`EvaluationEngineService`) sem dependências externas.
-- `src/EvalDiff.Infra` — EF Core + PostgreSQL 17 (`IEntityTypeConfiguration<T>`), adapters de provedores de LLM e `FakeLlmClient`.
-- `src/EvalDiff.Cli` — CLI para pipelines de CI/CD reutilizando o `Core` diretamente.
-- `tests/EvalDiff.Tests` — Testes automatizados com xUnit rodando a **R$ 0** com `FakeLlmClient`.
-
-Confira o plano em degraus (**V1 → V2 → V3**) em [docs/ROADMAP.md](docs/ROADMAP.md) e as decisões arquiteturais em [docs/adr/](docs/adr/).
+Confira o plano em degraus (**V1 → V2 → V3**) em [docs/ROADMAP.md](docs/ROADMAP.md) e os ADRs em [docs/adr/](docs/adr/).
 
 ## Como Rodar Localmente
 ```bash

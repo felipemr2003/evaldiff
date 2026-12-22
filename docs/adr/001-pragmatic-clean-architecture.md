@@ -1,24 +1,24 @@
-# ADR-001: Pragmatic Clean Architecture (3 Core Layers + CLI)
+# ADR-001: 4-Layer Clean Architecture with Package-by-Feature & MVC Controllers
 
-- **Status:** Accepted
+- **Status:** Accepted (Supersedes initial 3-layer `Core` draft)
 - **Date:** 2026-12-22
 
 ## Context
-EvalDiff requires:
-1. Shared evaluation logic usable by both an HTTP API (`EvalDiff.Api`) and a CI/CD CLI (`EvalDiff.Cli`).
-2. Zero-cost deterministic CI testing (`FakeLlmClient` swapped in place of real LLM providers).
-3. A clean upgrade path from in-memory concurrent execution (V1) to distributed queue workers (V3).
-
-Classic enterprise Clean Architecture often splits solutions into 8+ projects and wraps EF Core behind `GenericRepository<T>`, adding ceremony without real decoupling value. Conversely, pure Vertical Slices make sharing a core evaluation engine across API + CLI + future Workers harder.
+During architectural review, we evaluated three critical design decisions against modern .NET enterprise standards (Microsoft Learn, Jason Taylor Clean Architecture, Milan Jovanovic):
+1. **Domain vs Application separation & Package-by-Feature:** Merging Domain and Application into a single `Core` project with generic `Services/` and `Interfaces/` folders leads to low cohesion as the codebase grows.
+2. **Controllers vs Minimal APIs:** Microsoft recommends Minimal APIs for greenfield Native AOT microservices, whereas MVC `Controllers/` remain the predominant enterprise governance standard across large .NET teams.
+3. **Test Suite placement:** Keeping `tests/` separated from `src/` at the repository root prevents production builds from taking test SDK dependencies and mirrors Microsoft's official repository layout.
 
 ## Decision
-Adopt a **Pragmatic Clean Architecture** with 4 focused runtime projects:
-- `EvalDiff.Core` — Domain Entities (encapsulated, zero external dependencies), Value/Result primitives, Interfaces (`ILlmClient`, `IEvaluator`, `IRunDispatcher`, `IUnitOfWork`), and core Evaluation Services.
-- `EvalDiff.Infra` — Implements Core interfaces: EF Core (`AppDbContext` + `IEntityTypeConfiguration<T>`), LLM Provider adapters (`FakeLlmClient`, `GeminiLlmClient`, `OpenAiLlmClient`), and `IRunDispatcher` implementations.
-- `EvalDiff.Api` — Thin HTTP boundary (Minimal APIs, Request/Response contracts, ProblemDetails RFC 7807, Health Checks, DI wiring).
-- `EvalDiff.Cli` — Console runner for local workflows and GitHub Actions Release Gates, reusing `EvalDiff.Core` and `EvalDiff.Infra` directly.
+1. Adopt strict **4-layer Clean Architecture**:
+   - `src/EvalDiff.Domain` — Pure encapsulated entities, enums, and `Result<T>` primitives (**zero external dependencies**).
+   - `src/EvalDiff.Application` — Organized by **Bounded Context / Feature** (`Datasets/`, `Evaluations/`, `Providers/`), co-locating each feature's service, interfaces, and DTOs. Depends *only* on `Domain`.
+   - `src/EvalDiff.Infrastructure` — Implements Application interfaces (`EF Core + PostgreSQL`, LLM Provider adapters, `InMemoryRunDispatcher` -> future queue dispatcher in V3).
+   - `src/EvalDiff.Api` — Thin ASP.NET Core **MVC Controllers** (`/api/v1/...`) inheriting from `ApiControllerBase`, delegating 100% of orchestration to Application services and returning RFC 7807 `ProblemDetails`.
+   - `src/EvalDiff.Cli` — CI/CD CLI reusing `Application` and `Infrastructure`.
+2. Keep automated tests in top-level **`tests/EvalDiff.UnitTests`** (including automated **ArchitectureTests** enforcing dependency direction in CI), ready to add `tests/EvalDiff.IntegrationTests` for real PostgreSQL container tests.
 
 ## Consequences
-- `EvalDiff.Core` remains 100% independent of EF Core, HTTP libraries, and LLM SDKs.
-- We intentionally omit `GenericRepository<T>` wrappers; EF Core `AppDbContext` is exposed via focused persistence abstractions and atomic `IUnitOfWork`.
-- Upgrading from V1 (`InMemoryRunDispatcher`) to V3 (`RabbitMqRunDispatcher`) requires changing a single DI registration in `EvalDiff.Infra`.
+- High cohesion: everything related to a context (`Datasets`, `Evaluations`, `Providers`) lives together.
+- Automated `ArchitectureTests` break the build immediately if any developer violates Clean Architecture layer rules.
+- Controllers provide clear enterprise discoverability, explicit `[ProducesResponseType]` OpenAPI metadata, and zero business logic in the HTTP layer.

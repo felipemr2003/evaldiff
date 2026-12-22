@@ -1,4 +1,4 @@
-@EvalDiff.Api_HostAddress = http://localhost:5248
+@EvalDiff.Api_HostAddress = http://localhost:5026
 
 GET {{EvalDiff.Api_HostAddress}}/weatherforecast/
 Accept: application/json

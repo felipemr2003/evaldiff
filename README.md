@@ -5,21 +5,20 @@
 *(Leia em Português: [README.pt-BR.md](README.pt-BR.md))*
 
 ## Why EvalDiff?
-Shipping LLM features into production is easy; knowing whether a prompt tweak or model switch silently degraded quality, increased latency, or spiked cost is hard. **EvalDiff** brings software engineering rigor (automated regression testing, diffing, and CI gates) to applied AI systems.
+Shipping LLM features into production is easy; knowing whether a prompt tweak or model switch silently degraded quality, increased latency, or spiked cost is hard. **EvalDiff** brings enterprise software engineering rigor (automated regression testing, diffing, architecture tests, and CI gates) to applied AI systems.
 
-## Architecture (Pragmatic Clean Architecture — .NET 10)
+## Architecture (4-Layer Clean Architecture + Package-by-Feature — .NET 10)
 
 ```text
-EvalDiff.Api   ──► Minimal APIs, Contracts (DTOs), ProblemDetails (RFC 7807), HealthChecks
-     │
-     ▼
-EvalDiff.Core  ──► Encapsulated Entities, Result<T>, Interfaces (ILlmClient, IEvaluator,
-     ▲             IUnitOfWork, IRunDispatcher), EvaluationEngineService (zero external deps)
-     │
-EvalDiff.Infra ──► EF Core + PostgreSQL 17 (Fluent API), LLM Provider Adapters, FakeLlmClient
+src/
+├── EvalDiff.Domain         # Zero external dependencies: encapsulated entities, Result<T>, Errors
+├── EvalDiff.Application    # Package-by-Feature: Datasets/, Evaluations/, Providers/ (services, interfaces, DTOs)
+├── EvalDiff.Infrastructure # EF Core + PostgreSQL 17 (Fluent API), LLM Provider adapters, Dispatchers
+├── EvalDiff.Api            # Thin MVC Controllers (/api/v1/...), ProblemDetails (RFC 7807), /health
+└── EvalDiff.Cli            # CI/CD Release Gate CLI (reuses Application & Infrastructure directly)
 
-EvalDiff.Cli   ──► CI/CD Release Gate CLI (reuses Core & Infra directly)
-EvalDiff.Tests ──► xUnit test suite running deterministically at $0 API cost
+tests/
+└── EvalDiff.UnitTests      # xUnit tests ($0 FakeLlmClient) + automated ArchitectureTests enforcing boundaries
 ```
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased **V1 -> V2 -> V3** delivery plan and [docs/adr/](docs/adr/) for Architecture Decision Records.
@@ -37,15 +36,17 @@ dotnet build EvalDiff.sln
 dotnet test EvalDiff.sln
 ```
 
-### Run the API
+### Run the API & CLI
 ```bash
 dotnet run --project src/EvalDiff.Api
+dotnet run --project src/EvalDiff.Cli
 ```
 Health check: `GET http://localhost:5000/health`
 
 ## Engineering Standards
+- **4-Layer Clean Architecture** verified automatically by `ArchitectureTests`
+- **Package-by-Feature** organization inside `Domain` and `Application`
 - **Central Package Management** (`Directory.Packages.props`) & global build settings (`Directory.Build.props`)
-- **Result Pattern (`Result<T>`)** + RFC 7807 `ProblemDetails`
-- **Strategy & Factory Patterns** for pluggable evaluators and LLM providers
+- **Result Pattern (`Result<T>`)** + RFC 7807 `ProblemDetails` via `ApiControllerBase`
+- **Unit of Work (`IUnitOfWork`)**, **Strategy**, **Factory**, and **Options (`ValidateOnStart`)** patterns
 - **Encapsulated Domain Entities** (`decimal` for currency, UTC `DateTimeOffset`, Fluent API persistence configs)
-- **Conventional Commits** & automated GitHub Actions CI

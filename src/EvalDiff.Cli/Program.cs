@@ -1,8 +1,8 @@
-﻿using EvalDiff.Core.Entities;
-using EvalDiff.Core.Evaluators;
-using EvalDiff.Core.Interfaces;
-using EvalDiff.Core.Models;
-using EvalDiff.Infra.Llm;
+﻿using EvalDiff.Application.Evaluations;
+using EvalDiff.Application.Evaluations.Evaluators;
+using EvalDiff.Application.Providers;
+using EvalDiff.Domain.Datasets;
+using EvalDiff.Infrastructure.Providers;
 using Spectre.Console;
 
 AnsiConsole.Write(new FigletText("EvalDiff").Color(Color.Cyan1));

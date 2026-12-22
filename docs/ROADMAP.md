@@ -7,7 +7,7 @@ This roadmap follows an incremental delivery strategy: each milestone is shippab
 ## V1 — Lean Senior Foundation (MVP)
 **Goal:** End-to-end working LLM Evaluation & Regression Engine with CI/CD Release Gate and A/B Comparison UI.
 
-- [x] Pragmatic Clean Architecture solution (`EvalDiff.Api`, `EvalDiff.Core`, `EvalDiff.Infra`, `EvalDiff.Cli`, `EvalDiff.Tests`)
+- [x] 4-Layer Clean Architecture + Package-by-Feature solution (`EvalDiff.Domain`, `EvalDiff.Application`, `EvalDiff.Infrastructure`, `EvalDiff.Api` with MVC Controllers, `EvalDiff.Cli`, `EvalDiff.UnitTests` + `ArchitectureTests`)
 - [x] Enterprise standards: Central Package Management (`Directory.Packages.props`), `.editorconfig`, `Result<T>`, `IUnitOfWork`, encapsulated Domain Entities, ProblemDetails (RFC 7807), CI workflow
 - [ ] PostgreSQL 17 persistence with EF Core Fluent API (`IEntityTypeConfiguration<T>`) & Migrations
 - [ ] Real LLM Providers behind `ILlmClient` (Gemini + OpenAI) with `IOptions<T>` and Polly resilience
