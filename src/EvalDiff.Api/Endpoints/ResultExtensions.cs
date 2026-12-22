@@ -1,12 +1,10 @@
 using EvalDiff.Domain.Common;
-using Microsoft.AspNetCore.Mvc;
 
-namespace EvalDiff.Api.Controllers;
+namespace EvalDiff.Api.Endpoints;
 
-[ApiController]
-public abstract class ApiControllerBase : ControllerBase
+public static class ResultExtensions
 {
-    protected IActionResult HandleFailure(Result result)
+    public static IResult ToProblemDetails(this Result result)
     {
         if (result.IsSuccess)
         {
@@ -21,7 +19,7 @@ public abstract class ApiControllerBase : ControllerBase
             _ => StatusCodes.Status500InternalServerError
         };
 
-        return Problem(
+        return Results.Problem(
             title: result.Error.Code,
             detail: result.Error.Message,
             statusCode: statusCode);

@@ -8,7 +8,7 @@
 - `src/EvalDiff.Domain` — Zero dependências externas: entidades encapsuladas organizadas por contexto (`Datasets/`, `Evaluations/`), `Result<T>` e `Error`.
 - `src/EvalDiff.Application` — Organizada por **Contexto / Feature** (`Datasets/`, `Evaluations/`, `Providers/`), reunindo serviço, interfaces e DTOs de cada contexto.
 - `src/EvalDiff.Infrastructure` — EF Core + PostgreSQL 17 (`IEntityTypeConfiguration<T>`), adapters de provedores de LLM (`FakeLlmClient`, futuros Gemini/OpenAI/Bedrock) e `InMemoryRunDispatcher`.
-- `src/EvalDiff.Api` — **MVC Controllers** magros (`/api/v1/datasets`, `/api/v1/runs`), `ApiControllerBase` com `ProblemDetails` (RFC 7807), `GlobalExceptionHandler` e `/health`.
+- `src/EvalDiff.Api` — **Minimal APIs modulares** (`IEndpointModule`, `/api/v1/datasets`, `/api/v1/runs`), `ProblemDetails` (RFC 7807), `GlobalExceptionHandler` e `/health`.
 - `src/EvalDiff.Cli` — CLI para pipelines de CI/CD reutilizando `Application` e `Infrastructure`.
 - `tests/EvalDiff.UnitTests` — Testes unitários a **R$ 0** + **ArchitectureTests** garantindo as fronteiras entre camadas automaticamente.
 

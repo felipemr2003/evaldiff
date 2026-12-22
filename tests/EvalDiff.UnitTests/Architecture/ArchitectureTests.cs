@@ -1,5 +1,5 @@
 using System.Reflection;
-using EvalDiff.Api.Controllers;
+using EvalDiff.Api.Endpoints;
 using EvalDiff.Application.Datasets;
 using EvalDiff.Domain.Common;
 using EvalDiff.Infrastructure.Persistence;
@@ -7,14 +7,14 @@ using EvalDiff.Infrastructure.Persistence;
 namespace EvalDiff.UnitTests.Architecture;
 
 /// <summary>
-/// Enforces Clean Architecture dependency boundaries and Domain encapsulation rules automatically in CI.
+/// Enforces Clean Architecture dependency boundaries, Domain encapsulation, and Minimal API module governance in CI.
 /// </summary>
 public sealed class ArchitectureTests
 {
     private static readonly Assembly DomainAssembly = typeof(BaseEntity).Assembly;
     private static readonly Assembly ApplicationAssembly = typeof(IDatasetService).Assembly;
     private static readonly Assembly InfrastructureAssembly = typeof(AppDbContext).Assembly;
-    private static readonly Assembly ApiAssembly = typeof(ApiControllerBase).Assembly;
+    private static readonly Assembly ApiAssembly = typeof(IEndpointModule).Assembly;
 
     [Fact]
     public void Domain_ShouldNotDependOn_Application_Infrastructure_Or_Api()
@@ -53,19 +53,20 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void ApiControllers_ShouldInheritFrom_ApiControllerBase()
+    public void ApiEndpoints_ShouldBeSealed_AndImplement_IEndpointModule()
     {
-        var controllerTypes = ApiAssembly.GetTypes()
-            .Where(t => t is { IsClass: true, IsAbstract: false } && t.Name.EndsWith("Controller", StringComparison.Ordinal))
+        var endpointTypes = ApiAssembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && t.Name.EndsWith("Endpoints", StringComparison.Ordinal))
             .ToList();
 
-        Assert.NotEmpty(controllerTypes);
+        Assert.NotEmpty(endpointTypes);
 
-        foreach (var controller in controllerTypes)
+        foreach (var endpoint in endpointTypes)
         {
+            Assert.True(endpoint.IsSealed, $"Endpoint module '{endpoint.Name}' should be sealed.");
             Assert.True(
-                controller.IsSubclassOf(typeof(ApiControllerBase)),
-                $"Controller '{controller.Name}' must inherit from ApiControllerBase.");
+                typeof(IEndpointModule).IsAssignableFrom(endpoint),
+                $"Endpoint module '{endpoint.Name}' must implement IEndpointModule.");
         }
     }
 }

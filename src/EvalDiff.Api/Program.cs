@@ -1,10 +1,10 @@
+using EvalDiff.Api.Endpoints;
 using EvalDiff.Api.Middleware;
 using EvalDiff.Application;
 using EvalDiff.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -23,6 +23,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapHealthChecks("/health");
-app.MapControllers();
+app.MapEndpointModules();
 
 app.Run();

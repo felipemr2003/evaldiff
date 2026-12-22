@@ -14,7 +14,7 @@ src/
 ├── EvalDiff.Domain         # Zero external dependencies: encapsulated entities, Result<T>, Errors
 ├── EvalDiff.Application    # Package-by-Feature: Datasets/, Evaluations/, Providers/ (services, interfaces, DTOs)
 ├── EvalDiff.Infrastructure # EF Core + PostgreSQL 17 (Fluent API), LLM Provider adapters, Dispatchers
-├── EvalDiff.Api            # Thin MVC Controllers (/api/v1/...), ProblemDetails (RFC 7807), /health
+├── EvalDiff.Api            # Modular Minimal APIs (IEndpointModule, /api/v1/...), ProblemDetails (RFC 7807), /health
 └── EvalDiff.Cli            # CI/CD Release Gate CLI (reuses Application & Infrastructure directly)
 
 tests/
@@ -47,6 +47,6 @@ Health check: `GET http://localhost:5000/health`
 - **4-Layer Clean Architecture** verified automatically by `ArchitectureTests`
 - **Package-by-Feature** organization inside `Domain` and `Application`
 - **Central Package Management** (`Directory.Packages.props`) & global build settings (`Directory.Build.props`)
-- **Result Pattern (`Result<T>`)** + RFC 7807 `ProblemDetails` via `ApiControllerBase`
+- **Result Pattern (`Result<T>`)** + RFC 7807 `ProblemDetails` via `ResultExtensions`
 - **Unit of Work (`IUnitOfWork`)**, **Strategy**, **Factory**, and **Options (`ValidateOnStart`)** patterns
 - **Encapsulated Domain Entities** (`decimal` for currency, UTC `DateTimeOffset`, Fluent API persistence configs)
