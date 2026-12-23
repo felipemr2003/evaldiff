@@ -1,0 +1,371 @@
+<div class="page-wrapper">
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">ED</div>
+      <div>
+        <h1>EvalDiff</h1>
+        <p>AI QA &amp; LLM Regression Workbench</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="health-chip" [class.online]="apiHealthy() === true" [class.offline]="apiHealthy() === false">
+        <span class="dot"></span>
+        <span>
+          @if (apiHealthy() === true) { API .NET 10 Online }
+          @else if (apiHealthy() === false) { API Offline }
+          @else { Verificando API... }
+        </span>
+      </div>
+
+      @if (datasets().length > 0) {
+        <select
+          class="dataset-select"
+          [ngModel]="selectedDataset()?.id ?? ''"
+          (ngModelChange)="selectDataset($event)"
+        >
+          @for (ds of datasets(); track ds.id) {
+            <option [value]="ds.id">{{ ds.name }}</option>
+          }
+        </select>
+      }
+
+      <button type="button" class="btn-secondary" (click)="refreshAll()" [disabled]="isLoadingInitial()">
+        Atualizar
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    @if (errorBanner()) {
+      <div class="alert-error">
+        <span>{{ errorBanner() }}</span>
+        <button type="button" class="alert-close" (click)="errorBanner.set(null)">×</button>
+      </div>
+    }
+
+    <!-- Live Architecture X-Ray -->
+    <app-pipeline-xray />
+
+    <!-- Main 2-Column Workbench -->
+    <div class="workbench-grid">
+      <!-- LEFT COLUMN: Setup & Run Controls -->
+      <div class="col-left">
+        <!-- 1. Datasets -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <span class="step-tag">SETUP ÚNICO</span>
+              <h3>1. Datasets (Grupos de Teste)</h3>
+            </div>
+            <button type="button" class="btn-outline-sm" (click)="showNewDatasetForm.set(!showNewDatasetForm())">
+              {{ showNewDatasetForm() ? 'Cancelar' : '+ Novo Dataset' }}
+            </button>
+          </div>
+
+          @if (showNewDatasetForm()) {
+            <form class="inline-form" (ngSubmit)="createDataset()">
+              <label>
+                <span>Nome do Dataset</span>
+                <input
+                  type="text"
+                  name="dsName"
+                  [(ngModel)]="newDatasetName"
+                  placeholder="Ex: Chatbot Localiza — Reservas"
+                  required
+                />
+              </label>
+              <label>
+                <span>Descrição</span>
+                <input
+                  type="text"
+                  name="dsDesc"
+                  [(ngModel)]="newDatasetDescription"
+                  placeholder="Ex: Casos críticos de atendimento e políticas"
+                />
+              </label>
+              <button type="submit" class="btn-primary" [disabled]="isSavingDataset() || !newDatasetName.trim()">
+                {{ isSavingDataset() ? 'Salvando no Postgres...' : 'Criar Dataset' }}
+              </button>
+            </form>
+          }
+
+          <div class="dataset-list">
+            @for (ds of datasets(); track ds.id) {
+              <button
+                type="button"
+                class="dataset-item"
+                [class.active]="selectedDataset()?.id === ds.id"
+                (click)="selectDataset(ds.id)"
+              >
+                <div class="dataset-item-title">{{ ds.name }}</div>
+                <div class="dataset-item-desc">{{ ds.description || 'Sem descrição' }}</div>
+              </button>
+            } @empty {
+              <p class="empty-hint">Nenhum dataset encontrado. Clique em "+ Novo Dataset" para começar.</p>
+            }
+          </div>
+        </section>
+
+        <!-- 2. Test Cases -->
+        @if (selectedDataset(); as ds) {
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <span class="step-tag">CENÁRIOS DO DATASET</span>
+                <h3>2. Test Cases ({{ ds.testCases.length }})</h3>
+              </div>
+              <button type="button" class="btn-outline-sm" (click)="showNewCaseForm.set(!showNewCaseForm())">
+                {{ showNewCaseForm() ? 'Cancelar' : '+ Novo Caso' }}
+              </button>
+            </div>
+
+            @if (showNewCaseForm()) {
+              <form class="inline-form" (ngSubmit)="addTestCase()">
+                <label>
+                  <span>Pergunta simulada do usuário (Input)</span>
+                  <textarea
+                    name="tcInput"
+                    rows="2"
+                    [(ngModel)]="newCaseInput"
+                    placeholder="Ex: Qual o prazo para cancelar minha reserva sem multa?"
+                    required
+                  ></textarea>
+                </label>
+                <label>
+                  <span>Palavra-chave obrigatória na resposta (Expected Output)</span>
+                  <input
+                    type="text"
+                    name="tcExpected"
+                    [(ngModel)]="newCaseExpectedOutput"
+                    placeholder="Ex: cancelar"
+                  />
+                </label>
+                <label>
+                  <span>Contexto verdadeiro / política (Expected Context — para LLM Judge)</span>
+                  <textarea
+                    name="tcContext"
+                    rows="2"
+                    [(ngModel)]="newCaseExpectedContext"
+                    placeholder="Ex: Cancelamento gratuito até 24h antes da retirada."
+                  ></textarea>
+                </label>
+                <label class="checkbox-row">
+                  <input type="checkbox" name="tcJson" [(ngModel)]="newCaseRequireJson" />
+                  <span>Exigir resposta em JSON válido (ValidJsonEvaluator)</span>
+                </label>
+                <button type="submit" class="btn-primary" [disabled]="isSavingCase() || !newCaseInput.trim()">
+                  {{ isSavingCase() ? 'Gravando no Postgres...' : 'Salvar Test Case' }}
+                </button>
+              </form>
+            }
+
+            <div class="cases-list">
+              @for (tc of ds.testCases; track tc.id; let idx = $index) {
+                <div class="case-row">
+                  <div class="case-index">#{{ idx + 1 }}</div>
+                  <div class="case-body">
+                    <div class="case-input">{{ tc.input }}</div>
+                    <div class="case-tags">
+                      @if (tc.requireValidJson) {
+                        <span class="tag tag-blue">JSON Obrigatório</span>
+                      }
+                      @if (tc.expectedOutput) {
+                        <span class="tag tag-slate">Contains: "{{ tc.expectedOutput }}"</span>
+                      }
+                      @if (tc.expectedContext) {
+                        <span class="tag tag-purple">Contexto RAG salvo</span>
+                      }
+                    </div>
+                  </div>
+                </div>
+              } @empty {
+                <p class="empty-hint">
+                  Este dataset ainda não tem perguntas. Clique em "+ Novo Caso" para cadastrar.
+                </p>
+              }
+            </div>
+          </section>
+
+          <!-- 3. Trigger Eval Run -->
+          <section class="card card-accent">
+            <div class="card-header">
+              <div>
+                <span class="step-tag tag-run">DIA A DIA (A CADA PR / TESTE)</span>
+                <h3>3. Rodar Avaliação (EvalRun)</h3>
+              </div>
+            </div>
+
+            <form class="inline-form" (ngSubmit)="runEvaluation()">
+              <label>
+                <span>Modelo de IA (ILlmClientFactory)</span>
+                <select name="modelName" [(ngModel)]="selectedModel">
+                  @for (m of availableModels; track m.value) {
+                    <option [value]="m.value">{{ m.label }}</option>
+                  }
+                </select>
+              </label>
+
+              <label>
+                <span>Versão do Prompt (ex: v1.0.0, pr-42)</span>
+                <input type="text" name="promptVersion" [(ngModel)]="promptVersion" required />
+              </label>
+
+              <label>
+                <span>System Prompt testado</span>
+                <textarea name="systemPrompt" rows="3" [(ngModel)]="systemPrompt" required></textarea>
+              </label>
+
+              <button
+                type="submit"
+                class="btn-run"
+                [disabled]="isRunningEval() || ds.testCases.length === 0"
+              >
+                @if (isRunningEval()) {
+                  <span class="spinner-btn"></span>
+                  <span>Executando contra {{ selectedModel }}...</span>
+                } @else {
+                  <span>▶ Rodar Avaliação ({{ ds.testCases.length }} casos)</span>
+                }
+              </button>
+            </form>
+          </section>
+        }
+      </div>
+
+      <!-- RIGHT COLUMN: Metrics, Run History & Case Results -->
+      <div class="col-right">
+        @if (selectedRun(); as run) {
+          <!-- KPI Strip -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Pass Rate</div>
+              <div
+                class="kpi-value"
+                [class.good]="run.passRate >= 0.9"
+                [class.warn]="run.passRate > 0 && run.passRate < 0.9"
+                [class.bad]="run.passRate === 0"
+              >
+                {{ formatPercent(run.passRate) }}
+              </div>
+              <div class="kpi-sub">{{ run.status }}</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Latência p95</div>
+              <div class="kpi-value">{{ run.p95LatencyMs }} <small>ms</small></div>
+              <div class="kpi-sub">Percentil 95</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Custo Total (FinOps)</div>
+              <div class="kpi-value mono">{{ formatUsd(run.totalCostUsd) }}</div>
+              <div class="kpi-sub">Precisão decimal</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Modelo &amp; Versão</div>
+              <div class="kpi-model">{{ run.modelName }}</div>
+              <div class="kpi-sub">Prompt: {{ run.promptVersion }}</div>
+            </div>
+          </div>
+
+          <!-- Run History -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <span class="step-tag">PERSISTIDO NO POSTGRESQL 17</span>
+                <h3>Histórico de Execuções ({{ runs().length }})</h3>
+              </div>
+            </div>
+
+            <div class="runs-strip">
+              @for (item of runs(); track item.id) {
+                <button
+                  type="button"
+                  class="run-pill"
+                  [class.active]="item.id === run.id"
+                  [class.failed]="item.status === 'Failed'"
+                  (click)="selectRun(item.id)"
+                >
+                  <div class="run-pill-top">
+                    <strong>{{ item.promptVersion }}</strong>
+                    <span
+                      class="mini-badge"
+                      [class.pass]="item.status === 'Completed' && item.passRate >= 0.9"
+                      [class.fail]="item.status === 'Failed' || item.passRate < 0.9"
+                    >
+                      {{ item.status === 'Failed' ? 'FAILED' : formatPercent(item.passRate) }}
+                    </span>
+                  </div>
+                  <div class="run-pill-meta">
+                    <span>{{ item.modelName }}</span>
+                    <span>• {{ item.p95LatencyMs }}ms</span>
+                    <span>• {{ formatUsd(item.totalCostUsd) }}</span>
+                  </div>
+                </button>
+              }
+            </div>
+          </section>
+
+          <!-- Case-by-case Results -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <span class="step-tag">INSPEÇÃO DETALHADA</span>
+                <h3>Resultados por Pergunta ({{ run.results.length }})</h3>
+              </div>
+            </div>
+
+            <div class="results-stack">
+              @for (res of run.results; track res.id; let idx = $index) {
+                <article class="result-card" [class.passed]="res.passed" [class.failed]="!res.passed">
+                  <div class="result-top">
+                    <div class="result-question">
+                      <span class="verdict-pill" [class.pass]="res.passed" [class.fail]="!res.passed">
+                        {{ res.passed ? 'PASS' : 'FAIL' }}
+                      </span>
+                      <strong>{{ testCaseMap().get(res.testCaseId) ?? 'Caso #' + (idx + 1) }}</strong>
+                    </div>
+
+                    <div class="result-telemetry">
+                      <span>{{ res.inputTokens }} in / {{ res.outputTokens }} out tokens</span>
+                      <span>• {{ res.latencyMs }} ms</span>
+                      <span>• {{ formatUsd(res.costUsd) }}</span>
+                    </div>
+                  </div>
+
+                  <div class="output-block">
+                    <div class="output-label">Resposta devolvida pela IA (ActualOutput)</div>
+                    <pre>{{ prettyOutput(res.actualOutput) }}</pre>
+                  </div>
+
+                  <div class="verdicts-row">
+                    @for (v of parseVerdicts(res.verdictsJson); track v.EvaluatorName) {
+                      <div class="eval-badge" [class.pass]="v.Passed" [class.fail]="!v.Passed">
+                        <strong>{{ v.EvaluatorName }}: {{ v.Passed ? 'PASS' : 'FAIL' }}</strong>
+                        <span>{{ v.Reason }}</span>
+                      </div>
+                    }
+                  </div>
+                </article>
+              } @empty {
+                <p class="empty-hint">
+                  Esta execução não salvou resultados individuais (ex: falhou antes de concluir).
+                </p>
+              }
+            </div>
+          </section>
+        } @else {
+          <section class="card empty-results">
+            <h3>Nenhuma avaliação selecionada ainda</h3>
+            <p>
+              Escolha um dataset à esquerda e clique em <strong>▶ Rodar Avaliação</strong> para ver a resposta real da IA, os vereditos dos avaliadores e o custo gravados no PostgreSQL 17.
+            </p>
+          </section>
+        }
+      </div>
+    </div>
+  </main>
+</div>
