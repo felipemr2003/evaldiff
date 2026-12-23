@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, EventEmitter, Input, Output, computed, inject, signal } from '@angular/core';
 import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
 
 @Component({
@@ -7,390 +7,419 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <section class="xray-shell">
-      <div class="xray-header">
-        <div class="xray-title-group">
-          <span class="xray-badge">RAIO-X AO VIVO</span>
-          <h2>Fluxo na Arquitetura Clean Architecture (.NET 10)</h2>
+    @if (open) {
+      <div class="drawer-backdrop" (click)="close.emit()"></div>
+      <aside class="drawer-panel" role="dialog" aria-label="Raio-X da Arquitetura">
+        <div class="drawer-header">
+          <div>
+            <span class="eyebrow">RAIO-X DA ARQUITETURA (.NET 10)</span>
+            <h3>O que aconteceu no backend</h3>
+          </div>
+          <button type="button" class="icon-close" (click)="close.emit()" aria-label="Fechar">×</button>
         </div>
 
         @if (xray.selectedTrace(); as trace) {
-          <div class="xray-meta">
-            <span class="method-pill" [class.post]="trace.method === 'POST'">{{ trace.method }}</span>
-            <code class="path-code">{{ trace.path }}</code>
-            @if (trace.statusCode) {
-              <span
-                class="status-pill"
-                [class.ok]="trace.outcome === 'success'"
-                [class.err]="trace.outcome === 'error'"
-              >
-                HTTP {{ trace.statusCode }}
-              </span>
-            }
-            @if (trace.durationMs !== undefined) {
-              <span class="latency-pill">{{ trace.durationMs }} ms</span>
-            }
-            <button type="button" class="btn-ghost-sm" (click)="showInspector.set(!showInspector())">
-              {{ showInspector() ? 'Ocultar JSON' : '{ } Ver Request / Response' }}
+          <!-- Active call banner -->
+          <div class="call-banner" [class.error]="trace.outcome === 'error'">
+            <div class="call-row">
+              <span class="method" [class.post]="trace.method === 'POST'">{{ trace.method }}</span>
+              <code class="route">{{ trace.path }}</code>
+            </div>
+            <div class="call-meta">
+              @if (trace.statusCode) {
+                <span class="badge" [class.ok]="trace.outcome === 'success'" [class.err]="trace.outcome === 'error'">
+                  HTTP {{ trace.statusCode }}
+                </span>
+              } @else {
+                <span class="badge running">Executando...</span>
+              }
+              @if (trace.durationMs !== undefined) {
+                <span class="duration">{{ trace.durationMs }} ms</span>
+              }
+            </div>
+            <p class="call-explain">
+              {{ trace.outcome === 'error' ? trace.errorMessage : trace.explanation }}
+            </p>
+          </div>
+
+          <!-- Tabs inside drawer -->
+          <div class="drawer-tabs">
+            <button type="button" [class.active]="activeTab() === 'flow'" (click)="activeTab.set('flow')">
+              Fluxo ({{ activeStages().length }} camadas)
+            </button>
+            <button type="button" [class.active]="activeTab() === 'req'" (click)="activeTab.set('req')">
+              Request JSON
+            </button>
+            <button type="button" [class.active]="activeTab() === 'res'" (click)="activeTab.set('res')">
+              Response JSON
             </button>
           </div>
-        }
-      </div>
 
-      @if (xray.selectedTrace(); as trace) {
-        <div class="stages-track">
-          @for (stage of trace.stages; track stage.id; let last = $last) {
-            <div class="stage-node" [attr.data-status]="stage.status">
-              <div class="stage-top">
-                <span class="stage-num">{{ stage.stepNumber }}</span>
-                <span class="stage-name">{{ stage.title }}</span>
-                <span class="stage-dot"></span>
-              </div>
-              <div class="stage-sub">{{ stage.subtitle }}</div>
-              <div class="stage-detail">{{ stage.detail }}</div>
-            </div>
-            @if (!last) {
-              <div class="stage-arrow" [class.dim]="stage.status === 'skipped'">→</div>
-            }
-          }
-        </div>
-
-        <div class="xray-summary" [class.error-bar]="trace.outcome === 'error'">
-          @if (trace.outcome === 'running') {
-            <span class="spinner-xs"></span>
-          }
-          <span>
-            <strong>{{ trace.actionTitle }}:</strong>
-            {{ trace.outcome === 'error' ? trace.errorMessage : trace.explanation }}
-          </span>
-        </div>
-
-        @if (showInspector()) {
-          <div class="json-drawer">
-            <div class="json-pane">
-              <div class="json-pane-title">Request enviado pelo Angular</div>
-              <pre>{{ formatJson(trace.requestPayload ?? '(sem body — requisição GET)') }}</pre>
-            </div>
-            <div class="json-pane">
-              <div class="json-pane-title">Response devolvido pela API .NET 10</div>
-              <pre>{{ formatJson(trace.responsePayload ?? '(aguardando resposta...)') }}</pre>
-            </div>
-          </div>
-        }
-
-        @if (xray.history().length > 1) {
-          <div class="history-strip">
-            <span class="history-label">Últimas chamadas:</span>
-            @for (item of xray.history(); track item.id) {
-              <button
-                type="button"
-                class="history-chip"
-                [class.selected]="item.id === trace.id"
-                [class.failed]="item.outcome === 'error'"
-                (click)="xray.selectTrace(item)"
-              >
-                <span class="chip-method">{{ item.method }}</span>
-                <span>{{ item.actionTitle }}</span>
-                @if (item.durationMs !== undefined) {
-                  <span class="chip-ms">{{ item.durationMs }}ms</span>
+          <div class="drawer-body">
+            @if (activeTab() === 'flow') {
+              <div class="timeline">
+                @for (stage of activeStages(); track stage.id; let idx = $index; let last = $last) {
+                  <div class="tl-item" [attr.data-status]="stage.status">
+                    <div class="tl-rail">
+                      <span class="tl-node">{{ idx + 1 }}</span>
+                      @if (!last) {
+                        <span class="tl-line"></span>
+                      }
+                    </div>
+                    <div class="tl-card">
+                      <div class="tl-head">
+                        <strong>{{ stage.title }}</strong>
+                        <span class="tl-layer">{{ stage.subtitle }}</span>
+                      </div>
+                      <div class="tl-desc">{{ stage.detail }}</div>
+                    </div>
+                  </div>
                 }
-              </button>
+              </div>
+
+              @if (skippedCount() > 0) {
+                <div class="info-note">
+                  <strong>Por que LLM Provider e Evaluators não rodaram aqui?</strong>
+                  <span>
+                    Esta rota apenas leu ou gravou dados no PostgreSQL 17. O provedor de IA (Gemini/Fake) e os Avaliadores só são acionados quando você clica em <strong>Rodar Avaliação</strong> (<code>POST /api/v1/runs</code>).
+                  </span>
+                </div>
+              }
+            }
+
+            @if (activeTab() === 'req') {
+              <pre class="code-box">{{ formatJson(trace.requestPayload ?? '// Sem body (requisição GET)') }}</pre>
+            }
+
+            @if (activeTab() === 'res') {
+              <pre class="code-box">{{ formatJson(trace.responsePayload ?? '// Aguardando resposta da API...') }}</pre>
             }
           </div>
+
+          @if (xray.history().length > 1) {
+            <div class="drawer-footer">
+              <div class="footer-label">Chamadas recentes</div>
+              <div class="recent-list">
+                @for (item of xray.history(); track item.id) {
+                  <button
+                    type="button"
+                    class="recent-btn"
+                    [class.selected]="item.id === trace.id"
+                    (click)="xray.selectTrace(item)"
+                  >
+                    <span class="mini-m" [class.post]="item.method === 'POST'">{{ item.method }}</span>
+                    <span class="recent-title">{{ item.actionTitle }}</span>
+                    @if (item.durationMs !== undefined) {
+                      <span class="recent-ms">{{ item.durationMs }}ms</span>
+                    }
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        } @else {
+          <div class="drawer-empty">
+            Nenhuma requisição registrada ainda. Execute qualquer ação na tela para inspecionar o fluxo.
+          </div>
         }
-      } @else {
-        <div class="xray-empty">
-          Clique em qualquer ação abaixo (criar dataset, adicionar caso ou rodar avaliação) para acompanhar ao vivo cada camada da sua arquitetura .NET 10.
-        </div>
-      }
-    </section>
+      </aside>
+    }
   `,
   styles: [`
-    .xray-shell {
-      background: #0f172a;
-      color: #e2e8f0;
-      border: 1px solid #1e293b;
-      border-radius: 14px;
-      padding: 16px 20px;
-      margin-bottom: 20px;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(2px);
+      z-index: 40;
     }
-    .xray-header {
+    .drawer-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(480px, 94vw);
+      background: #ffffff;
+      border-left: 1px solid #e2e8f0;
+      box-shadow: -12px 0 36px rgba(15, 23, 42, 0.14);
+      z-index: 50;
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
+    }
+    .drawer-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
-      margin-bottom: 14px;
     }
-    .xray-title-group {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .xray-title-group h2 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 600;
-      color: #f8fafc;
-    }
-    .xray-badge {
-      background: rgba(56, 189, 248, 0.15);
-      color: #38bdf8;
-      border: 1px solid rgba(56, 189, 248, 0.35);
+    .eyebrow {
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.08em;
-      padding: 3px 8px;
-      border-radius: 999px;
+      color: #2563eb;
     }
-    .xray-meta {
+    .drawer-header h3 {
+      margin: 2px 0 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .icon-close {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      color: #475569;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .icon-close:hover { background: #e2e8f0; color: #0f172a; }
+
+    .call-banner {
+      margin: 16px 20px 0;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    .call-banner.error {
+      background: #fef2f2;
+      border-color: #fecaca;
+    }
+    .call-row {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
+      margin-bottom: 6px;
     }
-    .method-pill {
+    .method {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       padding: 2px 7px;
       border-radius: 6px;
-      background: #1e3a8a;
-      color: #93c5fd;
+      background: #dbeafe;
+      color: #1d4ed8;
     }
-    .method-pill.post {
-      background: #064e3b;
-      color: #6ee7b7;
-    }
-    .path-code {
+    .method.post { background: #dcfce7; color: #15803d; }
+    .route {
       font-family: 'JetBrains Mono', monospace;
       font-size: 12px;
-      color: #cbd5e1;
+      color: #0f172a;
+      word-break: break-all;
     }
-    .status-pill {
+    .call-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .badge {
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       padding: 2px 8px;
       border-radius: 999px;
     }
-    .status-pill.ok { background: rgba(16, 185, 129, 0.18); color: #34d399; }
-    .status-pill.err { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
-    .latency-pill {
+    .badge.ok { background: #dcfce7; color: #15803d; }
+    .badge.err { background: #fee2e2; color: #b91c1c; }
+    .badge.running { background: #e0f2fe; color: #0369a1; }
+    .duration {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
-      color: #94a3b8;
+      color: #64748b;
     }
-    .btn-ghost-sm {
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 5px 10px;
-      font-size: 12px;
-      font-weight: 500;
+    .call-explain {
+      margin: 0;
+      font-size: 12.5px;
+      color: #334155;
+      line-height: 1.45;
+    }
+
+    .drawer-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 12px 20px 0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .drawer-tabs button {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #64748b;
       cursor: pointer;
     }
-    .btn-ghost-sm:hover { background: #334155; }
+    .drawer-tabs button.active {
+      color: #2563eb;
+      border-bottom-color: #2563eb;
+    }
 
-    .stages-track {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr auto 1fr;
-      align-items: stretch;
-      gap: 8px;
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
     }
-    @media (max-width: 1080px) {
-      .stages-track {
-        grid-template-columns: 1fr;
-      }
-      .stage-arrow { display: none; }
-    }
-    .stage-node {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 10px;
-      padding: 10px 12px;
-      transition: all 0.2s ease;
-    }
-    .stage-node[data-status="done"] {
-      border-color: #10b981;
-      background: rgba(16, 185, 129, 0.08);
-    }
-    .stage-node[data-status="active"] {
-      border-color: #38bdf8;
-      background: rgba(56, 189, 248, 0.12);
-      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
-    }
-    .stage-node[data-status="error"] {
-      border-color: #ef4444;
-      background: rgba(239, 68, 68, 0.1);
-    }
-    .stage-node[data-status="skipped"] {
-      opacity: 0.42;
-      border-style: dashed;
-    }
-    .stage-top {
+    .timeline {
       display: flex;
-      align-items: center;
-      gap: 7px;
-      margin-bottom: 3px;
+      flex-direction: column;
     }
-    .stage-num {
-      width: 18px;
-      height: 18px;
-      border-radius: 999px;
-      background: #334155;
-      color: #f8fafc;
-      font-size: 10px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .stage-node[data-status="done"] .stage-num { background: #10b981; color: #052e16; }
-    .stage-node[data-status="active"] .stage-num { background: #38bdf8; color: #082f49; }
-    .stage-node[data-status="error"] .stage-num { background: #ef4444; color: #fff; }
-    .stage-name {
-      font-size: 12px;
-      font-weight: 600;
-      color: #f8fafc;
-    }
-    .stage-dot {
-      margin-left: auto;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #475569;
-    }
-    .stage-node[data-status="done"] .stage-dot { background: #10b981; }
-    .stage-node[data-status="active"] .stage-dot { background: #38bdf8; animation: pulse 1s infinite; }
-    .stage-node[data-status="error"] .stage-dot { background: #ef4444; }
-    .stage-sub {
-      font-size: 10px;
-      color: #94a3b8;
-      margin-bottom: 5px;
-    }
-    .stage-detail {
-      font-size: 11px;
-      color: #cbd5e1;
-      line-height: 1.35;
-    }
-    .stage-arrow {
+    .tl-item {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #64748b;
-      font-weight: 700;
-      font-size: 15px;
-    }
-    .stage-arrow.dim { opacity: 0.3; }
-
-    .xray-summary {
-      margin-top: 12px;
-      padding: 9px 12px;
-      border-radius: 8px;
-      background: rgba(148, 163, 184, 0.08);
-      font-size: 12.5px;
-      color: #e2e8f0;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .xray-summary.error-bar {
-      background: rgba(239, 68, 68, 0.14);
-      color: #fecaca;
-    }
-    .json-drawer {
-      margin-top: 12px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
       gap: 12px;
     }
-    @media (max-width: 900px) {
-      .json-drawer { grid-template-columns: 1fr; }
+    .tl-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 24px;
+      flex-shrink: 0;
     }
-    .json-pane {
-      background: #020617;
-      border: 1px solid #1e293b;
-      border-radius: 10px;
-      overflow: hidden;
-    }
-    .json-pane-title {
-      padding: 7px 12px;
+    .tl-node {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: #334155;
       font-size: 11px;
-      font-weight: 600;
-      color: #94a3b8;
-      border-bottom: 1px solid #1e293b;
-      background: #0b1120;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    .json-pane pre {
+    .tl-item[data-status="done"] .tl-node { background: #10b981; color: #fff; }
+    .tl-item[data-status="active"] .tl-node { background: #2563eb; color: #fff; }
+    .tl-item[data-status="error"] .tl-node { background: #ef4444; color: #fff; }
+    .tl-line {
+      width: 2px;
+      flex: 1;
+      min-height: 18px;
+      background: #e2e8f0;
+      margin: 4px 0;
+    }
+    .tl-item[data-status="done"] .tl-line { background: #a7f3d0; }
+
+    .tl-card {
+      flex: 1;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .tl-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .tl-head strong { font-size: 13px; color: #0f172a; }
+    .tl-layer { font-size: 11px; color: #64748b; }
+    .tl-desc { font-size: 12px; color: #475569; line-height: 1.4; }
+
+    .info-note {
+      margin-top: 8px;
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      font-size: 12px;
+      color: #1e40af;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      line-height: 1.45;
+    }
+    .info-note code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.7);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    .code-box {
       margin: 0;
-      padding: 12px;
-      max-height: 240px;
-      overflow: auto;
+      padding: 14px;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #bae6fd;
       font-family: 'JetBrains Mono', monospace;
       font-size: 11.5px;
-      color: #bae6fd;
+      overflow: auto;
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .history-strip {
-      margin-top: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
+
+    .drawer-footer {
+      border-top: 1px solid #e2e8f0;
+      padding: 12px 20px;
+      background: #f8fafc;
     }
-    .history-label {
+    .footer-label {
       font-size: 11px;
-      color: #94a3b8;
-      margin-right: 4px;
-    }
-    .history-chip {
-      background: #1e293b;
-      color: #cbd5e1;
-      border: 1px solid #334155;
-      border-radius: 999px;
-      padding: 3px 10px;
-      font-size: 11px;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-    }
-    .history-chip.selected {
-      border-color: #38bdf8;
-      color: #f8fafc;
-      background: rgba(56, 189, 248, 0.16);
-    }
-    .history-chip.failed { border-color: #ef4444; }
-    .chip-method {
-      font-family: 'JetBrains Mono', monospace;
       font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .recent-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 130px;
+      overflow-y: auto;
+    }
+    .recent-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      background: #fff;
+      font-size: 12px;
+      color: #334155;
+      cursor: pointer;
+      text-align: left;
+    }
+    .recent-btn.selected {
+      border-color: #2563eb;
+      background: #eff6ff;
+      color: #0f172a;
+      font-weight: 600;
+    }
+    .mini-m {
+      font-family: 'JetBrains Mono', monospace;
       font-size: 10px;
-      color: #38bdf8;
+      font-weight: 700;
+      color: #1d4ed8;
     }
-    .chip-ms { color: #94a3b8; font-size: 10px; }
-    .xray-empty {
-      font-size: 13px;
-      color: #94a3b8;
-      padding: 8px 0;
-    }
-    .spinner-xs {
-      width: 13px;
-      height: 13px;
-      border: 2px solid rgba(56, 189, 248, 0.3);
-      border-top-color: #38bdf8;
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .mini-m.post { color: #15803d; }
+    .recent-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recent-ms { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #64748b; }
+    .drawer-empty { padding: 28px 20px; font-size: 13px; color: #64748b; }
   `]
 })
 export class PipelineXrayComponent {
+  @Input() open = false;
+  @Output() close = new EventEmitter<void>();
+
   readonly xray = inject(PipelineXrayService);
-  readonly showInspector = signal(false);
+  readonly activeTab = signal<'flow' | 'req' | 'res'>('flow');
+
+  readonly activeStages = computed(() =>
+    (this.xray.selectedTrace()?.stages ?? []).filter((s) => s.status !== 'skipped')
+  );
+
+  readonly skippedCount = computed(() =>
+    (this.xray.selectedTrace()?.stages ?? []).filter((s) => s.status === 'skipped').length
+  );
 
   formatJson(value: unknown): string {
     if (typeof value === 'string') return value;

@@ -9,7 +9,10 @@ import {
   EvalVerdict
 } from './core/models/evaldiff.models';
 import { EvalDiffApiService } from './core/services/evaldiff-api.service';
+import { PipelineXrayService } from './core/services/pipeline-xray.service';
 import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.component';
+
+type ActiveView = 'evaluate' | 'cases' | 'history';
 
 @Component({
   selector: 'app-root',
@@ -20,6 +23,10 @@ import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.co
 })
 export class App implements OnInit {
   private readonly api = inject(EvalDiffApiService);
+  readonly xray = inject(PipelineXrayService);
+
+  readonly activeView = signal<ActiveView>('evaluate');
+  readonly xrayOpen = signal(false);
 
   readonly apiHealthy = signal<boolean | null>(null);
   readonly datasets = signal<DatasetDto[]>([]);
@@ -33,8 +40,10 @@ export class App implements OnInit {
   readonly isRunningEval = signal(false);
   readonly errorBanner = signal<string | null>(null);
 
-  readonly showNewDatasetForm = signal(false);
-  readonly showNewCaseForm = signal(false);
+  // Clean modals (progressive disclosure)
+  readonly showNewDatasetModal = signal(false);
+  readonly showNewCaseModal = signal(false);
+  readonly expandedOutputIds = signal<Set<string>>(new Set());
 
   // New Dataset form
   newDatasetName = '';
@@ -53,8 +62,8 @@ export class App implements OnInit {
     "You are a helpful customer support assistant. Return ONLY raw valid JSON (no markdown fences) with a single field 'answer'.";
 
   readonly availableModels = [
-    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real — Free Tier)' },
-    { value: 'fake-gpt-4o-mini', label: 'fake-gpt-4o-mini (Simulado Local — $0 instantâneo)' }
+    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real)' },
+    { value: 'fake-gpt-4o-mini', label: 'fake-gpt-4o-mini (Simulado Local — $0)' }
   ];
 
   readonly testCaseMap = computed(() => {
@@ -98,7 +107,7 @@ export class App implements OnInit {
         this.selectedRun.set(null);
       }
     } catch {
-      this.errorBanner.set('Não foi possível carregar os dados da API.');
+      this.errorBanner.set('Não foi possível conectar na API.');
     } finally {
       this.isLoadingInitial.set(false);
     }
@@ -115,12 +124,12 @@ export class App implements OnInit {
       this.runs.set(runList);
 
       if (runList.length > 0) {
-        await this.selectRun(runList[0].id);
+        await this.loadRun(runList[0].id);
       } else {
         this.selectedRun.set(null);
       }
     } catch {
-      this.errorBanner.set('Erro ao carregar detalhes do dataset.');
+      this.errorBanner.set('Erro ao carregar o dataset selecionado.');
     }
   }
 
@@ -138,10 +147,11 @@ export class App implements OnInit {
       this.datasets.update((list) => [created, ...list]);
       this.newDatasetName = '';
       this.newDatasetDescription = '';
-      this.showNewDatasetForm.set(false);
+      this.showNewDatasetModal.set(false);
       await this.selectDataset(created.id);
+      this.activeView.set('cases');
     } catch {
-      this.errorBanner.set('Erro ao criar dataset. Veja detalhes no Raio-X acima.');
+      this.errorBanner.set('Erro ao criar dataset. Abra o Raio-X para ver detalhes.');
     } finally {
       this.isSavingDataset.set(false);
     }
@@ -170,9 +180,9 @@ export class App implements OnInit {
       this.newCaseExpectedOutput = '';
       this.newCaseExpectedContext = '';
       this.newCaseRequireJson = true;
-      this.showNewCaseForm.set(false);
+      this.showNewCaseModal.set(false);
     } catch {
-      this.errorBanner.set('Erro ao cadastrar Test Case. Veja detalhes no Raio-X acima.');
+      this.errorBanner.set('Erro ao salvar cenário. Abra o Raio-X para ver detalhes.');
     } finally {
       this.isSavingCase.set(false);
     }
@@ -194,11 +204,12 @@ export class App implements OnInit {
       });
 
       this.selectedRun.set(run);
+      this.expandedOutputIds.set(new Set());
       const updatedRuns = await this.api.listRunsByDataset(dataset.id);
       this.runs.set(updatedRuns);
     } catch {
       this.errorBanner.set(
-        'Falha na execução da avaliação. Clique em "{ } Ver Request / Response" no Raio-X acima para ver o motivo exato.'
+        'A execução falhou. Clique no botão "Raio-X" no topo direito para inspecionar o erro exato da API.'
       );
       const updatedRuns = await this.api.listRunsByDataset(dataset.id).catch(() => []);
       this.runs.set(updatedRuns);
@@ -207,14 +218,36 @@ export class App implements OnInit {
     }
   }
 
-  async selectRun(runId: string): Promise<void> {
+  async openRunFromHistory(runId: string): Promise<void> {
+    await this.loadRun(runId);
+    this.activeView.set('evaluate');
+  }
+
+  private async loadRun(runId: string): Promise<void> {
     this.errorBanner.set(null);
     try {
       const detail = await this.api.getRunById(runId);
       this.selectedRun.set(detail);
+      this.expandedOutputIds.set(new Set());
     } catch {
-      this.errorBanner.set('Erro ao carregar detalhes da execução.');
+      this.errorBanner.set('Erro ao carregar execução salva.');
     }
+  }
+
+  toggleOutput(resultId: string): void {
+    this.expandedOutputIds.update((set) => {
+      const next = new Set(set);
+      if (next.has(resultId)) {
+        next.delete(resultId);
+      } else {
+        next.add(resultId);
+      }
+      return next;
+    });
+  }
+
+  isOutputExpanded(resultId: string): boolean {
+    return this.expandedOutputIds().has(resultId);
   }
 
   parseVerdicts(verdictsJson: string): EvalVerdict[] {
@@ -232,6 +265,18 @@ export class App implements OnInit {
     } catch {
       return raw;
     }
+  }
+
+  previewAnswer(raw: string): string {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.answer === 'string') {
+        return parsed.answer;
+      }
+    } catch {
+      // plain text fallback
+    }
+    return raw.length > 180 ? `${raw.slice(0, 180)}...` : raw;
   }
 
   formatPercent(rate: number): string {
