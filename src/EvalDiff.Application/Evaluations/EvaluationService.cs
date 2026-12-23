@@ -120,6 +120,26 @@ public sealed class EvaluationService(
         return Result.Success(ToDto(run));
     }
 
+    public async Task<IReadOnlyList<EvalRunSummaryDto>> ListByDatasetAsync(
+        Guid datasetId,
+        CancellationToken cancellationToken = default)
+    {
+        var runs = await evalRuns.ListByDatasetAsync(datasetId, cancellationToken);
+        return runs
+            .Select(r => new EvalRunSummaryDto(
+                r.Id,
+                r.DatasetId,
+                r.ModelName,
+                r.PromptVersion,
+                r.Status.ToString(),
+                r.PassRate,
+                r.TotalCostUsd,
+                r.P95LatencyMs,
+                r.CreatedAt,
+                r.CompletedAt))
+            .ToList();
+    }
+
     private static EvalRunDto ToDto(EvalRun run) =>
         new(
             run.Id,

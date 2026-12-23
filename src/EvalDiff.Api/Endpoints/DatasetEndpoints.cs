@@ -1,4 +1,5 @@
 using EvalDiff.Application.Datasets;
+using EvalDiff.Application.Evaluations;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EvalDiff.Api.Endpoints;
@@ -13,6 +14,15 @@ public sealed class DatasetEndpoints : IEndpointModule
         group.MapGet("/", ListAsync)
             .WithName("ListDatasets")
             .Produces<IReadOnlyList<DatasetDto>>(StatusCodes.Status200OK);
+
+        group.MapGet("/{datasetId:guid}", GetByIdAsync)
+            .WithName("GetDatasetById")
+            .Produces<DatasetDetailDto>(StatusCodes.Status200OK)
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
+
+        group.MapGet("/{datasetId:guid}/runs", ListRunsByDatasetAsync)
+            .WithName("ListRunsByDataset")
+            .Produces<IReadOnlyList<EvalRunSummaryDto>>(StatusCodes.Status200OK);
 
         group.MapPost("/", CreateAsync)
             .WithName("CreateDataset")
@@ -32,6 +42,26 @@ public sealed class DatasetEndpoints : IEndpointModule
     {
         var datasets = await datasetService.ListAsync(cancellationToken);
         return Results.Ok(datasets);
+    }
+
+    private static async Task<IResult> GetByIdAsync(
+        Guid datasetId,
+        IDatasetService datasetService,
+        CancellationToken cancellationToken)
+    {
+        var result = await datasetService.GetByIdAsync(datasetId, cancellationToken);
+        return result.IsFailure
+            ? result.ToProblemDetails()
+            : Results.Ok(result.Value);
+    }
+
+    private static async Task<IResult> ListRunsByDatasetAsync(
+        Guid datasetId,
+        IEvaluationService evaluationService,
+        CancellationToken cancellationToken)
+    {
+        var runs = await evaluationService.ListByDatasetAsync(datasetId, cancellationToken);
+        return Results.Ok(runs);
     }
 
     private static async Task<IResult> CreateAsync(

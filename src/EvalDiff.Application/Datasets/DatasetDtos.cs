@@ -14,6 +14,13 @@ public sealed record DatasetDto(
     string Description,
     DateTimeOffset CreatedAt);
 
+public sealed record DatasetDetailDto(
+    Guid Id,
+    string Name,
+    string Description,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<TestCaseDto> TestCases);
+
 public sealed record TestCaseDto(
     Guid Id,
     Guid DatasetId,

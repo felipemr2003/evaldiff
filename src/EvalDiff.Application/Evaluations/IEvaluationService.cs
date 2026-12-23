@@ -12,4 +12,8 @@ public interface IEvaluationService
     Task<Result<EvalRunDto>> GetRunByIdAsync(
         Guid runId,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<EvalRunSummaryDto>> ListByDatasetAsync(
+        Guid datasetId,
+        CancellationToken cancellationToken = default);
 }

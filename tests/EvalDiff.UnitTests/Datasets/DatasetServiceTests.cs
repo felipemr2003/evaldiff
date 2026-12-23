@@ -32,6 +32,34 @@ public sealed class DatasetServiceTests
         Assert.Equal(ErrorType.Validation, result.Error.Type);
     }
 
+    [Fact]
+    public async Task GetByIdAsync_ReturnsDatasetWithTestCases_WhenFound()
+    {
+        var repo = new InMemoryDatasetRepository();
+        var uow = new FakeUnitOfWork();
+        var service = new DatasetService(repo, uow);
+
+        var created = await service.CreateAsync(new CreateDatasetCommand("Billing QA", "Billing tests"));
+        await service.AddTestCaseAsync(created.Value.Id, new AddTestCaseCommand("Invoice?", "invoice", null, true));
+
+        var detail = await service.GetByIdAsync(created.Value.Id);
+
+        Assert.True(detail.IsSuccess);
+        Assert.Equal("Billing QA", detail.Value.Name);
+        Assert.Single(detail.Value.TestCases);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReturnsNotFound_WhenMissing()
+    {
+        var service = new DatasetService(new InMemoryDatasetRepository(), new FakeUnitOfWork());
+
+        var detail = await service.GetByIdAsync(Guid.NewGuid());
+
+        Assert.True(detail.IsFailure);
+        Assert.Equal(ErrorType.NotFound, detail.Error.Type);
+    }
+
     private sealed class InMemoryDatasetRepository : IDatasetRepository
     {
         private readonly List<Dataset> _items = [];
