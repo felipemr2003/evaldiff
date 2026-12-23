@@ -1,6 +1,60 @@
-@EvalDiff.Api_HostAddress = http://localhost:5026
+@baseUrl = http://localhost:5000
 
-GET {{EvalDiff.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### 1. Health Check
+GET {{baseUrl}}/health
+
+### 2. Create a Dataset
+# @name createDataset
+POST {{baseUrl}}/api/v1/datasets
+Content-Type: application/json
+
+{
+  "name": "Support RAG Regression Suite",
+  "description": "End-to-end validation suite for customer support prompts and models"
+}
 
 ###
+@datasetId = {{createDataset.response.body.$.id}}
+
+### 3. List Datasets
+GET {{baseUrl}}/api/v1/datasets
+
+### 4. Add Test Case #1 (Requires valid JSON + expected text)
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/cases
+Content-Type: application/json
+
+{
+  "input": "How do I cancel my subscription?",
+  "expectedOutput": "cancel",
+  "expectedContext": "Customers may cancel their subscription anytime in Account Settings.",
+  "requireValidJson": true
+}
+
+### 5. Add Test Case #2 (Requires valid JSON + expected text)
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/cases
+Content-Type: application/json
+
+{
+  "input": "Where can I download my invoice?",
+  "expectedOutput": "invoice",
+  "expectedContext": "Invoices are available under Billing > History.",
+  "requireValidJson": true
+}
+
+### 6. Trigger an Evaluation Run (Zero-cost FakeLlmClient)
+# @name triggerRun
+POST {{baseUrl}}/api/v1/runs
+Content-Type: application/json
+
+{
+  "datasetId": "{{datasetId}}",
+  "modelName": "fake-gpt-4o-mini",
+  "promptVersion": "v1.0.0",
+  "systemPrompt": "You are a helpful support assistant. Always respond in valid JSON."
+}
+
+###
+@runId = {{triggerRun.response.body.$.id}}
+
+### 7. Inspect Persisted EvalRun Results
+GET {{baseUrl}}/api/v1/runs/{{runId}}

@@ -9,7 +9,7 @@ This roadmap follows an incremental delivery strategy: each milestone is shippab
 
 - [x] 4-Layer Clean Architecture + Package-by-Feature solution (`EvalDiff.Domain`, `EvalDiff.Application`, `EvalDiff.Infrastructure`, `EvalDiff.Api` with Modular Minimal APIs, `EvalDiff.Cli`, `EvalDiff.UnitTests` + `ArchitectureTests`)
 - [x] Enterprise standards: Central Package Management (`Directory.Packages.props`), `.editorconfig`, `Result<T>`, `IUnitOfWork`, encapsulated Domain Entities, ProblemDetails (RFC 7807), CI workflow
-- [ ] PostgreSQL 17 persistence with EF Core Fluent API (`IEntityTypeConfiguration<T>`) & Migrations
+- [x] PostgreSQL 17 persistence with EF Core Fluent API (`IEntityTypeConfiguration<T>`) & Migrations
 - [ ] Real LLM Providers behind `ILlmClient` (Gemini + OpenAI) with `IOptions<T>` and Polly resilience
 - [ ] Hybrid Evaluators: deterministic (`ValidJsonEvaluator`, `ToolCallEvaluator`, latency/cost bounds) + calibrated binary `LlmJudgeEvaluator` (`PASS`/`FAIL` + rationale)
 - [ ] Controlled concurrent execution via `SemaphoreSlim` (`InMemoryRunDispatcher`)

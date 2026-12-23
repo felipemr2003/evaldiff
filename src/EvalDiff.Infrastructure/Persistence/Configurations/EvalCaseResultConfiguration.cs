@@ -10,6 +10,7 @@ public sealed class EvalCaseResultConfiguration : IEntityTypeConfiguration<EvalC
     {
         builder.ToTable("eval_case_results");
         builder.HasKey(r => r.Id);
+        builder.Property(r => r.Id).ValueGeneratedNever();
 
         builder.Property(r => r.ActualOutput)
             .IsRequired();

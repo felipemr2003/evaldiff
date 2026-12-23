@@ -10,6 +10,7 @@ public sealed class DatasetConfiguration : IEntityTypeConfiguration<Dataset>
     {
         builder.ToTable("datasets");
         builder.HasKey(d => d.Id);
+        builder.Property(d => d.Id).ValueGeneratedNever();
 
         builder.Property(d => d.Name)
             .HasMaxLength(200)

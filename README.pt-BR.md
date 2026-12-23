@@ -12,7 +12,13 @@
 - `src/EvalDiff.Cli` — CLI para pipelines de CI/CD reutilizando `Application` e `Infrastructure`.
 - `tests/EvalDiff.UnitTests` — Testes unitários a **R$ 0** + **ArchitectureTests** garantindo as fronteiras entre camadas automaticamente.
 
-Confira o plano em degraus (**V1 → V2 → V3**) em [docs/ROADMAP.md](docs/ROADMAP.md) e os ADRs em [docs/adr/](docs/adr/).
+## Documentação & Diagramas de Arquitetura
+- [Diagramas de Arquitetura (V1 e V3 no Draw.io)](docs/architecture/README.md)
+- [Roadmap em Degraus (V1 → V2 → V3)](docs/ROADMAP.md)
+- [Base de Conhecimento do Projeto](docs/KNOWLEDGE_BASE.md)
+- [Stack Tecnológica e Trade-offs](docs/TECH_STACK.md)
+- [Guia Passo a Passo da V1](docs/STEP_BY_STEP_GUIDE.md)
+- [Decisões Arquiteturais (ADRs)](docs/adr/)
 
 ## Como Rodar Localmente
 ```bash

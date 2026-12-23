@@ -21,7 +21,13 @@ tests/
 └── EvalDiff.UnitTests      # xUnit tests ($0 FakeLlmClient) + automated ArchitectureTests enforcing boundaries
 ```
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased **V1 -> V2 -> V3** delivery plan and [docs/adr/](docs/adr/) for Architecture Decision Records.
+## Documentation & Architecture Diagrams
+- [Architecture Diagrams (V1 & V3 in Draw.io)](docs/architecture/README.md)
+- [Phased Roadmap (V1 -> V2 -> V3)](docs/ROADMAP.md)
+- [Knowledge Base](docs/KNOWLEDGE_BASE.md)
+- [Tech Stack & Trade-offs](docs/TECH_STACK.md)
+- [V1 Step-by-Step Guide](docs/STEP_BY_STEP_GUIDE.md)
+- [Architecture Decision Records (ADRs)](docs/adr/)
 
 ## Quick Start (Local)
 

@@ -1,0 +1,144 @@
+<mxfile host="app.diagrams.net" modified="2026-12-22T15:10:00.000Z" agent="EvalDiff" version="24.0.0" type="device">
+  <diagram id="evaldiff-v1" name="V1 - Enxuta (MVP Senior)">
+    <mxGraphModel dx="1450" dy="880" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="920" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="v1-title" value="EvalDiff — Arquitetura V1 (Enxuta / MVP Sênior — Monólito Modular .NET 10)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#111827;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1200" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-sub" value="Foco da V1: Clean Architecture 4 camadas + Package-by-Feature + Minimal APIs + Execução controlada com SemaphoreSlim + Juiz Binário + CLI/GitHub Actions" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#4B5563;" vertex="1" parent="1">
+          <mxGeometry x="40" y="52" width="1250" height="22" as="geometry" />
+        </mxCell>
+
+        <!-- Layer Containers -->
+        <mxCell id="v1-l-clients" value="1. Clientes / Entrada" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#F3F4F6;strokeColor=#9CA3AF;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="95" width="210" height="440" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-l-api" value="2. EvalDiff.Api (Minimal APIs)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#EFF6FF;strokeColor=#3B82F6;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="290" y="95" width="240" height="440" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-l-app" value="3. EvalDiff.Application (Package-by-Feature)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#ECFDF5;strokeColor=#10B981;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="570" y="95" width="380" height="440" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-l-domain" value="4. EvalDiff.Domain (Zero Dependências Externas)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#FEF3C7;strokeColor=#F59E0B;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="570" y="575" width="380" height="185" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-l-infra" value="5. EvalDiff.Infrastructure" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#F5F3FF;strokeColor=#8B5CF6;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="990" y="95" width="270" height="665" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-l-ext" value="6. APIs de IA &amp; Banco Local" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#FFF1F2;strokeColor=#F43F5E;fontStyle=1;fontSize=13;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="95" width="240" height="665" as="geometry" />
+        </mxCell>
+
+        <!-- Clients -->
+        <mxCell id="v1-ui" value="Frontend Web (V1)&#xa;• CRUD Datasets/Cases&#xa;• Comparador A/B&#xa;• Gráficos Acurácia/Custo" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4B5563;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="60" y="150" width="170" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-cli" value="EvalDiff.Cli&#xa;(Spectre.Console)&#xa;• GitHub Actions PR Gate&#xa;• Bloqueia se regredir" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4B5563;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="60" y="300" width="170" height="95" as="geometry" />
+        </mxCell>
+
+        <!-- API -->
+        <mxCell id="v1-mw" value="GlobalExceptionHandler&#xa;+ ProblemDetails (RFC 7807)&#xa;+ GET /health" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="315" y="140" width="190" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-ep" value="Minimal APIs Modulares&#xa;(IEndpointModule)&#xa;• DatasetEndpoints&#xa;• EvalRunEndpoints&#xa;POST /api/v1/runs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2563EB;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="315" y="245" width="190" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-res" value="ResultExtensions&#xa;Result&lt;T&gt; -&gt; 200/201&#xa;ou 400/404 ProblemDetails" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="315" y="395" width="190" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- Application -->
+        <mxCell id="v1-disp-if" value="IRunDispatcher (Interface)&#xa;Contrato que permite trocar V1 (memória)&#xa;por V3 (Fila/Worker) sem mudar Application" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="595" y="140" width="330" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-engine" value="EvaluationService (Motor de Eval V1)&#xa;1. Busca Dataset + TestCases&#xa;2. Controla concorrência com SemaphoreSlim(5)&#xa;3. Chama ILlmClient via ILlmClientFactory&#xa;4. Executa Avaliadores (Determinístico + Juiz)&#xa;5. Salva via IUnitOfWork (transação única)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#059669;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="595" y="235" width="330" height="125" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-evals" value="Evaluators (Strategy)&#xa;• ValidJsonEvaluator ($0)&#xa;• ContainsExpected ($0)&#xa;• LlmJudgeEvaluator&#xa;  (Binário PASS/FAIL)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="595" y="390" width="180" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-ds" value="Datasets Context&#xa;• DatasetService&#xa;• IDatasetRepository&#xa;• DatasetDtos" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#059669;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="790" y="390" width="135" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- Domain -->
+        <mxCell id="v1-dom" value="Entidades Encapsuladas (BaseEntity)&#xa;• Dataset &amp; TestCase (private set + Create)&#xa;• EvalRun (MarkRunning, Complete, PassRate, p95)&#xa;• EvalCaseResult (CostUsd decimal, LatencyMs)&#xa;• Result&lt;T&gt; &amp; Error" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D97706;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="595" y="618" width="330" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- Infrastructure -->
+        <mxCell id="v1-inmem" value="InMemoryRunDispatcher&#xa;Executa na própria API&#xa;usando SemaphoreSlim&#xa;(Sem Redis/RabbitMQ na V1)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#7C3AED;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1015" y="140" width="220" height="85" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-prov" value="Providers (ILlmClientFactory)&#xa;• FakeLlmClient ($0 no CI)&#xa;• GeminiLlmClient&#xa;• OpenAiLlmClient&#xa;+ IOptions&lt;T&gt; (ValidateOnStart)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="1015" y="265" width="220" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-ef" value="Persistence (EF Core + Npgsql)&#xa;• AppDbContext (IUnitOfWork)&#xa;• DatasetRepository&#xa;• EvalRunRepository&#xa;• IEntityTypeConfiguration&lt;T&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="1015" y="460" width="220" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- External -->
+        <mxCell id="v1-llms" value="APIs de IA (HTTP/JSON)&#xa;• Google Gemini (Free Tier)&#xa;• OpenAI (gpt-4o-mini)&#xa;• Demo Target Agent" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1325" y="275" width="190" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v1-pg" value="PostgreSQL 17 (Local D:\)&#xa;4 Tabelas Simples:&#xa;• datasets&#xa;• test_cases&#xa;• eval_runs&#xa;• eval_case_results (jsonb)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#FFFFFF;strokeColor=#E11D48;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1325" y="450" width="190" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Flow Arrows -->
+        <mxCell id="v1-e1" value="1. POST /api/v1/runs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#1D4ED8;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-ui" target="v1-ep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e1b" value="HTTP / CLI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;strokeColor=#4B5563;fontSize=10;" edge="1" parent="1" source="v1-cli" target="v1-ep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e2" value="2. DispatchAsync()" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-ep" target="v1-disp-if">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e3" value="3. In-Memory" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-disp-if" target="v1-inmem">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e4" value="4. ExecuteRunAsync()" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-inmem" target="v1-engine">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e5" value="5. Resolve Modelo" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-engine" target="v1-prov">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e6" value="6. HTTP POST" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#E11D48;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-prov" target="v1-llms">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e7" value="7. Avalia" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#059669;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-engine" target="v1-evals">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e8" value="8. PassRate / p95" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#D97706;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-engine" target="v1-dom">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e9" value="9. IUnitOfWork" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#7C3AED;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-engine" target="v1-ef">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="v1-e10" value="10. SQL Atômico" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#E11D48;fontSize=10;fontStyle=1;" edge="1" parent="1" source="v1-ef" target="v1-pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
