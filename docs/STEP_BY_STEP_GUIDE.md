@@ -10,8 +10,8 @@
 | :---: | :--- | :---: |
 | **0** | Fundação: 4 camadas Clean Architecture, Minimal APIs, `FakeLlmClient`, `ArchitectureTests`, Diagramas Draw.io e Docs | ✅ Concluído |
 | **1** | **Banco de Dados Real:** EF Core Migration (`InitialCreate`) aplicada no PostgreSQL 17 + teste E2E dos endpoints via HTTP | ✅ Concluído |
-| **2** | **Provedor Real de IA + Resiliência:** `GeminiLlmClient` (Free Tier) via `HttpClientFactory` + **Polly** (Retry/Backoff/Timeout) + tabela de preços por token | 🔜 **PRÓXIMO** |
-| **3** | **Inteligência de Avaliação:** `LlmJudgeEvaluator` binário (`PASS`/`FAIL` + motivo em JSON estruturado) + testes com `FakeLlmClient` | ⬜ Pendente |
+| **2** | **Provedor Real de IA + Resiliência:** `GeminiLlmClient` (Free Tier) via `HttpClientFactory` + **Polly** (Retry/Backoff/Timeout) + tabela de preços por token | ✅ Concluído |
+| **3** | **Inteligência de Avaliação:** `LlmJudgeEvaluator` binário (`PASS`/`FAIL` + motivo em JSON estruturado) + testes com `FakeLlmClient` | 🔜 **PRÓXIMO** |
 | **4** | **Comparador A/B & Release Gate:** Endpoint `GET /api/v1/runs/compare?baselineId=...&candidateId=...` + política de regressão + `EvalDiff.Cli` com `exit code 1` | ⬜ Pendente |
 | **5** | **Demo Agent Real:** Mini agente de suporte (prompts v1 vs v2) dentro do repo + PR real demonstrando bloqueio de regressão | ⬜ Pendente |
 | **6** | **Frontend Web (Dev B em paralelo a partir do Passo 1):** Cadastro de Datasets/Cases, disparo de Runs, Matriz A/B (destacando regressões) e gráficos | ⬜ Pendente |

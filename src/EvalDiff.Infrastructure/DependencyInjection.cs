@@ -6,9 +6,12 @@ using EvalDiff.Infrastructure.Dispatch;
 using EvalDiff.Infrastructure.Persistence;
 using EvalDiff.Infrastructure.Persistence.Repositories;
 using EvalDiff.Infrastructure.Providers;
+using EvalDiff.Infrastructure.Providers.Gemini;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 
 namespace EvalDiff.Infrastructure;
 
@@ -23,6 +26,11 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<GeminiOptions>()
+            .Bind(configuration.GetSection(GeminiOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
 
@@ -32,7 +40,20 @@ public static class DependencyInjection
         services.AddScoped<IDatasetRepository, DatasetRepository>();
         services.AddScoped<IEvalRunRepository, EvalRunRepository>();
 
+        var geminiTimeout = configuration.GetValue<int?>($"{GeminiOptions.SectionName}:AttemptTimeoutSeconds") ?? 30;
+        services.AddHttpClient(GeminiOptions.HttpClientName)
+            .AddStandardResilienceHandler(resilience =>
+            {
+                resilience.Retry.MaxRetryAttempts = 3;
+                resilience.Retry.BackoffType = DelayBackoffType.Exponential;
+                resilience.Retry.UseJitter = true;
+                resilience.AttemptTimeout.Timeout = TimeSpan.FromSeconds(geminiTimeout);
+                resilience.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(geminiTimeout * 2);
+                resilience.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(geminiTimeout * 3);
+            });
+
         services.AddSingleton<ILlmClient, FakeLlmClient>();
+        services.AddSingleton<ILlmClient, GeminiLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
         services.AddScoped<IRunDispatcher, InMemoryRunDispatcher>();
