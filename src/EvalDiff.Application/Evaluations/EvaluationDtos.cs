@@ -22,6 +22,18 @@ public sealed record EvalCaseResultDto(
     decimal CostUsd,
     string VerdictsJson);
 
+public sealed record EvalRunSummaryDto(
+    Guid Id,
+    Guid DatasetId,
+    string ModelName,
+    string PromptVersion,
+    string Status,
+    double PassRate,
+    decimal TotalCostUsd,
+    long P95LatencyMs,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt);
+
 public sealed record EvalRunDto(
     Guid Id,
     Guid DatasetId,

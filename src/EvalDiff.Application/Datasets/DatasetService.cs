@@ -16,6 +16,36 @@ public sealed class DatasetService(
             .ToList();
     }
 
+    public async Task<Result<DatasetDetailDto>> GetByIdAsync(
+        Guid datasetId,
+        CancellationToken cancellationToken = default)
+    {
+        var dataset = await datasets.GetByIdWithCasesAsync(datasetId, cancellationToken);
+        if (dataset is null)
+        {
+            return Result.Failure<DatasetDetailDto>(
+                Error.NotFound("Dataset.NotFound", $"Dataset '{datasetId}' was not found."));
+        }
+
+        var cases = dataset.TestCases
+            .OrderBy(tc => tc.CreatedAt)
+            .Select(tc => new TestCaseDto(
+                tc.Id,
+                tc.DatasetId,
+                tc.Input,
+                tc.ExpectedOutput,
+                tc.ExpectedContext,
+                tc.RequireValidJson))
+            .ToList();
+
+        return Result.Success(new DatasetDetailDto(
+            dataset.Id,
+            dataset.Name,
+            dataset.Description,
+            dataset.CreatedAt,
+            cases));
+    }
+
     public async Task<Result<DatasetDto>> CreateAsync(
         CreateDatasetCommand command,
         CancellationToken cancellationToken = default)

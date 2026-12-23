@@ -1,0 +1,442 @@
+<div class="app-shell">
+  <!-- Clean Minimal Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="logo">ED</div>
+      <div>
+        <strong>EvalDiff</strong>
+        <span>AI QA Workbench</span>
+      </div>
+    </div>
+
+    <!-- Active Dataset Selector -->
+    <div class="sidebar-section">
+      <div class="section-label-row">
+        <span class="section-label">Dataset ativo</span>
+        <button type="button" class="link-btn" (click)="showNewDatasetModal.set(true)">+ Novo</button>
+      </div>
+
+      @if (datasets().length > 0) {
+        <select
+          class="sidebar-select"
+          [ngModel]="selectedDataset()?.id ?? ''"
+          (ngModelChange)="selectDataset($event)"
+        >
+          @for (ds of datasets(); track ds.id) {
+            <option [value]="ds.id">{{ ds.name }}</option>
+          }
+        </select>
+      } @else {
+        <button type="button" class="btn-outline-full" (click)="showNewDatasetModal.set(true)">
+          + Criar primeiro Dataset
+        </button>
+      }
+    </div>
+
+    <!-- 3 Focused Views -->
+    <nav class="sidebar-nav">
+      <button
+        type="button"
+        class="nav-item"
+        [class.active]="activeView() === 'evaluate'"
+        (click)="activeView.set('evaluate')"
+      >
+        <span class="nav-icon">▶</span>
+        <span class="nav-text">Avaliar</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
+        [class.active]="activeView() === 'cases'"
+        (click)="activeView.set('cases')"
+      >
+        <span class="nav-icon">☰</span>
+        <span class="nav-text">Cenários</span>
+        @if (selectedDataset(); as ds) {
+          <span class="nav-count">{{ ds.testCases.length }}</span>
+        }
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
+        [class.active]="activeView() === 'history'"
+        (click)="activeView.set('history')"
+      >
+        <span class="nav-icon">◷</span>
+        <span class="nav-text">Histórico</span>
+        @if (runs().length > 0) {
+          <span class="nav-count">{{ runs().length }}</span>
+        }
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="api-status" [class.online]="apiHealthy() === true" [class.offline]="apiHealthy() === false">
+        <span class="status-dot"></span>
+        <span>
+          @if (apiHealthy() === true) { API .NET 10 Online }
+          @else if (apiHealthy() === false) { API Offline }
+          @else { Conectando... }
+        </span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Clean Workspace -->
+  <div class="main-area">
+    <!-- Compact Top Bar with On-Demand X-Ray Pill -->
+    <header class="topbar">
+      <div class="topbar-left">
+        @if (activeView() === 'evaluate') {
+          <h2>Avaliar Prompt / Modelo</h2>
+        } @else if (activeView() === 'cases') {
+          <h2>Cenários de Teste</h2>
+        } @else {
+          <h2>Histórico de Execuções</h2>
+        }
+      </div>
+
+      <div class="topbar-right">
+        @if (xray.selectedTrace(); as trace) {
+          <button
+            type="button"
+            class="xray-pill"
+            [class.running]="trace.outcome === 'running'"
+            [class.error]="trace.outcome === 'error'"
+            (click)="xrayOpen.set(true)"
+          >
+            <span class="xray-dot"></span>
+            <span class="xray-method">{{ trace.method }}</span>
+            <span class="xray-action">{{ trace.actionTitle }}</span>
+            @if (trace.durationMs !== undefined) {
+              <span class="xray-ms">{{ trace.durationMs }}ms</span>
+            }
+            <span class="xray-cta">Raio-X →</span>
+          </button>
+        } @else {
+          <button type="button" class="xray-pill" (click)="xrayOpen.set(true)">
+            <span>⚡ Raio-X da Arquitetura</span>
+          </button>
+        }
+      </div>
+    </header>
+
+    <main class="content">
+      @if (errorBanner()) {
+        <div class="alert-error">
+          <span>{{ errorBanner() }}</span>
+          <button type="button" (click)="errorBanner.set(null)">×</button>
+        </div>
+      }
+
+      @if (!selectedDataset()) {
+        <div class="empty-hero">
+          <h3>Comece criando um Dataset</h3>
+          <p>
+            Um Dataset agrupa as perguntas de teste de um chatbot ou fluxo de IA (ex: <em>Chatbot de Suporte</em>).
+          </p>
+          <button type="button" class="btn-primary" (click)="showNewDatasetModal.set(true)">
+            + Criar Dataset
+          </button>
+        </div>
+      } @else {
+        <!-- VIEW 1: EVALUATE (Clean, Focused, Zero Clutter) -->
+        @if (activeView() === 'evaluate') {
+          <section class="run-panel">
+            <form class="run-form" (ngSubmit)="runEvaluation()">
+              <div class="run-form-row">
+                <label class="field">
+                  <span>Modelo de IA</span>
+                  <select name="modelName" [(ngModel)]="selectedModel">
+                    @for (m of availableModels; track m.value) {
+                      <option [value]="m.value">{{ m.label }}</option>
+                    }
+                  </select>
+                </label>
+
+                <label class="field field-sm">
+                  <span>Versão do Prompt</span>
+                  <input type="text" name="promptVersion" [(ngModel)]="promptVersion" required />
+                </label>
+              </div>
+
+              <label class="field">
+                <span>System Prompt</span>
+                <textarea name="systemPrompt" rows="2" [(ngModel)]="systemPrompt" required></textarea>
+              </label>
+
+              <div class="run-form-actions">
+                <span class="hint-text">
+                  Vai testar <strong>{{ selectedDataset()!.testCases.length }} cenário(s)</strong> de
+                  <strong>{{ selectedDataset()!.name }}</strong>.
+                  @if (selectedDataset()!.testCases.length === 0) {
+                    <button type="button" class="link-btn" (click)="activeView.set('cases')">
+                      Adicionar cenários primeiro →
+                    </button>
+                  }
+                </span>
+
+                <button
+                  type="submit"
+                  class="btn-primary btn-run"
+                  [disabled]="isRunningEval() || selectedDataset()!.testCases.length === 0"
+                >
+                  @if (isRunningEval()) {
+                    <span class="spinner"></span>
+                    <span>Executando {{ selectedModel }}...</span>
+                  } @else {
+                    <span>▶ Rodar Avaliação</span>
+                  }
+                </button>
+              </div>
+            </form>
+          </section>
+
+          @if (selectedRun(); as run) {
+            <!-- Clean KPI Row -->
+            <section class="kpi-row">
+              <div class="kpi">
+                <span class="kpi-label">Pass Rate</span>
+                <strong class="kpi-val" [class.ok]="run.passRate >= 0.9" [class.bad]="run.passRate < 0.9">
+                  {{ formatPercent(run.passRate) }}
+                </strong>
+              </div>
+              <div class="kpi">
+                <span class="kpi-label">Latência p95</span>
+                <strong class="kpi-val">{{ run.p95LatencyMs }} <small>ms</small></strong>
+              </div>
+              <div class="kpi">
+                <span class="kpi-label">Custo Total</span>
+                <strong class="kpi-val mono">{{ formatUsd(run.totalCostUsd) }}</strong>
+              </div>
+              <div class="kpi">
+                <span class="kpi-label">Execução Exibida</span>
+                <strong class="kpi-model">{{ run.promptVersion }}</strong>
+                <span class="kpi-sub">{{ run.modelName }}</span>
+              </div>
+            </section>
+
+            <!-- Clean Results List (Progressive Disclosure per Case) -->
+            <section class="results-section">
+              <div class="results-header">
+                <h3>Resultados por Cenário ({{ run.results.length }})</h3>
+                <button type="button" class="link-btn" (click)="xrayOpen.set(true)">
+                  Ver fluxo no Raio-X →
+                </button>
+              </div>
+
+              <div class="results-list">
+                @for (res of run.results; track res.id; let idx = $index) {
+                  <article class="result-item" [class.fail]="!res.passed">
+                    <div class="result-head">
+                      <span class="pill" [class.pass]="res.passed" [class.fail]="!res.passed">
+                        {{ res.passed ? 'PASS' : 'FAIL' }}
+                      </span>
+                      <strong class="result-q">
+                        {{ testCaseMap().get(res.testCaseId) ?? 'Cenário #' + (idx + 1) }}
+                      </strong>
+                      <span class="result-meta">
+                        {{ res.latencyMs }}ms · {{ formatUsd(res.costUsd) }} · {{ res.inputTokens + res.outputTokens }} tokens
+                      </span>
+                    </div>
+
+                    <p class="result-preview">{{ previewAnswer(res.actualOutput) }}</p>
+
+                    <div class="result-footer">
+                      <div class="verdict-chips">
+                        @for (v of parseVerdicts(res.verdictsJson); track v.EvaluatorName) {
+                          <span class="v-chip" [class.pass]="v.Passed" [class.fail]="!v.Passed" [title]="v.Reason">
+                            {{ v.Passed ? '✓' : '✕' }} {{ v.EvaluatorName }}
+                          </span>
+                        }
+                      </div>
+
+                      <button type="button" class="link-btn-muted" (click)="toggleOutput(res.id)">
+                        {{ isOutputExpanded(res.id) ? 'Ocultar detalhes' : 'Ver JSON & motivos' }}
+                      </button>
+                    </div>
+
+                    @if (isOutputExpanded(res.id)) {
+                      <div class="result-expanded">
+                        <div class="exp-block">
+                          <div class="exp-title">Resposta bruta (ActualOutput)</div>
+                          <pre>{{ prettyOutput(res.actualOutput) }}</pre>
+                        </div>
+                        <div class="exp-verdicts">
+                          @for (v of parseVerdicts(res.verdictsJson); track v.EvaluatorName) {
+                            <div class="exp-v-row" [class.pass]="v.Passed" [class.fail]="!v.Passed">
+                              <strong>{{ v.EvaluatorName }}:</strong> {{ v.Reason }}
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </article>
+                }
+              </div>
+            </section>
+          } @else {
+            <div class="empty-card">
+              Nenhuma execução ainda para este dataset. Clique em <strong>▶ Rodar Avaliação</strong> acima.
+            </div>
+          }
+        }
+
+        <!-- VIEW 2: TEST CASES (Clean Dedicated Screen) -->
+        @if (activeView() === 'cases') {
+          <div class="view-toolbar">
+            <p class="view-sub">
+              Perguntas simuladas que o EvalDiff envia para a IA ao rodar uma avaliação em
+              <strong>{{ selectedDataset()!.name }}</strong>.
+            </p>
+            <button type="button" class="btn-primary" (click)="showNewCaseModal.set(true)">
+              + Novo Cenário
+            </button>
+          </div>
+
+          <div class="cases-table-card">
+            @for (tc of selectedDataset()!.testCases; track tc.id; let idx = $index) {
+              <div class="tc-row">
+                <span class="tc-num">#{{ idx + 1 }}</span>
+                <div class="tc-main">
+                  <div class="tc-input">{{ tc.input }}</div>
+                  @if (tc.expectedContext) {
+                    <div class="tc-ctx">Contexto: {{ tc.expectedContext }}</div>
+                  }
+                </div>
+                <div class="tc-rules">
+                  @if (tc.requireValidJson) {
+                    <span class="rule-tag blue">JSON válido</span>
+                  }
+                  @if (tc.expectedOutput) {
+                    <span class="rule-tag">Contém "{{ tc.expectedOutput }}"</span>
+                  }
+                </div>
+              </div>
+            } @empty {
+              <div class="empty-card">
+                Nenhum cenário cadastrado ainda. Clique em <strong>+ Novo Cenário</strong> para adicionar o primeiro.
+              </div>
+            }
+          </div>
+        }
+
+        <!-- VIEW 3: HISTORY (Clean Table of Persisted Runs) -->
+        @if (activeView() === 'history') {
+          <div class="view-toolbar">
+            <p class="view-sub">
+              Todas as rodadas salvas no PostgreSQL 17 para <strong>{{ selectedDataset()!.name }}</strong>.
+              Clique em qualquer linha para abrir os detalhes.
+            </p>
+          </div>
+
+          <div class="history-table-card">
+            @if (runs().length > 0) {
+              <table class="clean-table">
+                <thead>
+                  <tr>
+                    <th>Prompt</th>
+                    <th>Modelo</th>
+                    <th>Status</th>
+                    <th>Pass Rate</th>
+                    <th>p95</th>
+                    <th>Custo</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of runs(); track item.id) {
+                    <tr (click)="openRunFromHistory(item.id)" [class.selected]="selectedRun()?.id === item.id">
+                      <td><strong>{{ item.promptVersion }}</strong></td>
+                      <td><code>{{ item.modelName }}</code></td>
+                      <td>
+                        <span class="pill" [class.pass]="item.status === 'Completed'" [class.fail]="item.status === 'Failed'">
+                          {{ item.status }}
+                        </span>
+                      </td>
+                      <td><strong>{{ formatPercent(item.passRate) }}</strong></td>
+                      <td class="mono">{{ item.p95LatencyMs }} ms</td>
+                      <td class="mono">{{ formatUsd(item.totalCostUsd) }}</td>
+                      <td class="action-col">Abrir →</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <div class="empty-card">Nenhuma execução registrada para este dataset.</div>
+            }
+          </div>
+        }
+      }
+    </main>
+  </div>
+</div>
+
+<!-- Slide-over Architecture X-Ray Drawer -->
+<app-pipeline-xray [open]="xrayOpen()" (close)="xrayOpen.set(false)" />
+
+<!-- Modal: Create Dataset -->
+@if (showNewDatasetModal()) {
+  <div class="modal-backdrop" (click)="showNewDatasetModal.set(false)">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Novo Dataset</h3>
+        <button type="button" class="icon-close" (click)="showNewDatasetModal.set(false)">×</button>
+      </div>
+      <form class="modal-form" (ngSubmit)="createDataset()">
+        <label class="field">
+          <span>Nome</span>
+          <input type="text" name="dsName" [(ngModel)]="newDatasetName" placeholder="Ex: Chatbot Localiza — Reservas" required />
+        </label>
+        <label class="field">
+          <span>Descrição</span>
+          <input type="text" name="dsDesc" [(ngModel)]="newDatasetDescription" placeholder="Ex: Cenários críticos de atendimento" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn-ghost" (click)="showNewDatasetModal.set(false)">Cancelar</button>
+          <button type="submit" class="btn-primary" [disabled]="isSavingDataset() || !newDatasetName.trim()">
+            {{ isSavingDataset() ? 'Salvando...' : 'Criar Dataset' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
+
+<!-- Modal: Add Test Case -->
+@if (showNewCaseModal()) {
+  <div class="modal-backdrop" (click)="showNewCaseModal.set(false)">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Novo Cenário de Teste</h3>
+        <button type="button" class="icon-close" (click)="showNewCaseModal.set(false)">×</button>
+      </div>
+      <form class="modal-form" (ngSubmit)="addTestCase()">
+        <label class="field">
+          <span>Pergunta simulada do usuário (Input)</span>
+          <textarea name="tcInput" rows="2" [(ngModel)]="newCaseInput" placeholder="Ex: Como cancelo minha reserva?" required></textarea>
+        </label>
+        <label class="field">
+          <span>Termo obrigatório na resposta (Expected Output)</span>
+          <input type="text" name="tcExpected" [(ngModel)]="newCaseExpectedOutput" placeholder="Ex: cancelar" />
+        </label>
+        <label class="field">
+          <span>Contexto verdadeiro / política (Expected Context)</span>
+          <textarea name="tcContext" rows="2" [(ngModel)]="newCaseExpectedContext" placeholder="Ex: Cancelamento grátis até 24h antes da retirada."></textarea>
+        </label>
+        <label class="checkbox-field">
+          <input type="checkbox" name="tcJson" [(ngModel)]="newCaseRequireJson" />
+          <span>Exigir resposta em JSON válido</span>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn-ghost" (click)="showNewCaseModal.set(false)">Cancelar</button>
+          <button type="submit" class="btn-primary" [disabled]="isSavingCase() || !newCaseInput.trim()">
+            {{ isSavingCase() ? 'Salvando...' : 'Salvar Cenário' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
