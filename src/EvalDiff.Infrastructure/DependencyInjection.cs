@@ -48,6 +48,7 @@ public static class DependencyInjection
                 resilience.Retry.BackoffType = DelayBackoffType.Exponential;
                 resilience.Retry.UseJitter = true;
                 resilience.AttemptTimeout.Timeout = TimeSpan.FromSeconds(geminiTimeout);
+                resilience.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(geminiTimeout * 2);
                 resilience.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(geminiTimeout * 3);
             });
 
