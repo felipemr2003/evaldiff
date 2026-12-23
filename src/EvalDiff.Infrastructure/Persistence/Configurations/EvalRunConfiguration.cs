@@ -10,6 +10,7 @@ public sealed class EvalRunConfiguration : IEntityTypeConfiguration<EvalRun>
     {
         builder.ToTable("eval_runs");
         builder.HasKey(r => r.Id);
+        builder.Property(r => r.Id).ValueGeneratedNever();
 
         builder.Property(r => r.ModelName)
             .HasMaxLength(150)

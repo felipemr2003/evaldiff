@@ -10,6 +10,7 @@ public sealed class TestCaseConfiguration : IEntityTypeConfiguration<TestCase>
     {
         builder.ToTable("test_cases");
         builder.HasKey(tc => tc.Id);
+        builder.Property(tc => tc.Id).ValueGeneratedNever();
 
         builder.Property(tc => tc.Input)
             .IsRequired();
