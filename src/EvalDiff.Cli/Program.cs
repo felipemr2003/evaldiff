@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Application.Evaluations.Evaluators;
 using EvalDiff.Application.Providers;
@@ -19,6 +20,8 @@ var command = args.Length > 0 ? args[0].Trim().ToLowerInvariant() : "smoke";
 return command switch
 {
     "smoke" => await RunSmokePreviewAsync(),
+    "seed" => await RunSeedSuiteAsync(args[1..]),
+    "demo" => await RunDemoAgentGateAsync(args[1..]),
     "compare" => await RunCompareOrGateAsync(args[1..], enforceGate: false),
     "gate" => await RunCompareOrGateAsync(args[1..], enforceGate: true),
     "--help" or "-h" or "help" => PrintUsage(),
@@ -29,6 +32,8 @@ static int PrintUsage()
 {
     AnsiConsole.MarkupLine("[bold]Usage:[/]");
     AnsiConsole.MarkupLine("  evaldiff smoke");
+    AnsiConsole.MarkupLine("  evaldiff seed    [[--api-url http://localhost:5026]] [[--file samples/support-agent-suite.json]]");
+    AnsiConsole.MarkupLine("  evaldiff demo    [[--file samples/support-agent-suite.json]] [[--simulate-regression]]");
     AnsiConsole.MarkupLine("  evaldiff compare --api-url <url> --baseline <guid> --candidate <guid>");
     AnsiConsole.MarkupLine("  evaldiff gate    --api-url <url> --baseline <guid> --candidate <guid> [[--max-pass-rate-drop 0.05]] [[--max-regressions 0]] [[--max-p95-increase-pct 25]] [[--max-cost-increase-pct 20]]");
     AnsiConsole.MarkupLine("  evaldiff gate    --demo | --demo-regression   [grey](zero-cost local offline gate demonstration)[/]");
@@ -382,3 +387,182 @@ static bool TryAddDecimalThreshold(
     queryParts.Add($"{queryParam}={val.ToString(CultureInfo.InvariantCulture)}");
     return true;
 }
+
+static async Task<int> RunSeedSuiteAsync(string[] rawArgs)
+{
+    var parsed = ParseOptions(rawArgs);
+    var filePath = parsed.Values.TryGetValue("file", out var f) && !string.IsNullOrWhiteSpace(f)
+        ? f
+        : Path.Combine("samples", "support-agent-suite.json");
+
+    if (!File.Exists(filePath))
+    {
+        AnsiConsole.MarkupLine($"[red]Error:[/] Sample suite file not found: {Markup.Escape(filePath)}");
+        return 1;
+    }
+
+    var apiUrl = parsed.Values.TryGetValue("api-url", out var urlVal) && !string.IsNullOrWhiteSpace(urlVal)
+        ? urlVal.Trim()
+        : "http://localhost:5026";
+
+    if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var baseUri) ||
+        (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps) ||
+        !string.IsNullOrEmpty(baseUri.Query) ||
+        !string.IsNullOrEmpty(baseUri.Fragment))
+    {
+        AnsiConsole.MarkupLine($"[red]Error:[/] Invalid --api-url '{Markup.Escape(apiUrl)}'.");
+        return 1;
+    }
+
+    var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+    var suite = JsonSerializer.Deserialize<SeedSuitePayload>(await File.ReadAllTextAsync(filePath), jsonOptions);
+    if (suite is null || string.IsNullOrWhiteSpace(suite.Name) || suite.TestCases is not { Count: > 0 })
+    {
+        AnsiConsole.MarkupLine("[red]Error:[/] Sample suite JSON is missing a valid name or testCases array.");
+        return 1;
+    }
+
+    using var httpClient = new HttpClient { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(30) };
+    using var createDsResp = await httpClient.PostAsJsonAsync("/api/v1/datasets", new CreateDatasetCommand(suite.Name, suite.Description));
+    if (!createDsResp.IsSuccessStatusCode)
+    {
+        var err = await createDsResp.Content.ReadAsStringAsync();
+        AnsiConsole.MarkupLine($"[red]Failed to create dataset (HTTP {(int)createDsResp.StatusCode}):[/] {Markup.Escape(err)}");
+        return 1;
+    }
+
+    var createdDataset = await createDsResp.Content.ReadFromJsonAsync<DatasetDto>(jsonOptions);
+    if (createdDataset is null)
+    {
+        AnsiConsole.MarkupLine("[red]Error:[/] Empty dataset response from API.");
+        return 1;
+    }
+
+    var addedCount = 0;
+    foreach (var tc in suite.TestCases)
+    {
+        using var caseResp = await httpClient.PostAsJsonAsync(
+            $"/api/v1/datasets/{Uri.EscapeDataString(createdDataset.Id.ToString())}/cases",
+            new AddTestCaseCommand(tc.Input, tc.ExpectedOutput, tc.ExpectedContext, tc.RequireValidJson));
+
+        if (!caseResp.IsSuccessStatusCode)
+        {
+            var err = await caseResp.Content.ReadAsStringAsync();
+            AnsiConsole.MarkupLine($"[red]Failed to add test case '{Markup.Escape(tc.Input)}' (HTTP {(int)caseResp.StatusCode}):[/] {Markup.Escape(err)}");
+            return 1;
+        }
+        addedCount++;
+    }
+
+    AnsiConsole.Write(new Panel(
+        $"[bold green]Seeded Dataset Successfully[/]\n" +
+        $"Dataset: [cyan]{Markup.Escape(createdDataset.Name)}[/]\n" +
+        $"ID:      [grey]{createdDataset.Id}[/]\n" +
+        $"Cases:   [bold]{addedCount}[/] test case(s) persisted in PostgreSQL 17")
+        .BorderColor(Color.Green));
+    return 0;
+}
+
+static async Task<int> RunDemoAgentGateAsync(string[] rawArgs)
+{
+    var parsed = ParseOptions(rawArgs);
+    var filePath = parsed.Values.TryGetValue("file", out var f) && !string.IsNullOrWhiteSpace(f)
+        ? f
+        : Path.Combine("samples", "support-agent-suite.json");
+    var simulateRegression = parsed.Flags.Contains("simulate-regression");
+
+    if (!File.Exists(filePath))
+    {
+        AnsiConsole.MarkupLine($"[red]Error:[/] Sample suite file not found: {Markup.Escape(filePath)}");
+        return 1;
+    }
+
+    var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+    var suite = JsonSerializer.Deserialize<SeedSuitePayload>(await File.ReadAllTextAsync(filePath), jsonOptions);
+    if (suite is null || string.IsNullOrWhiteSpace(suite.Name) || suite.TestCases is not { Count: > 0 })
+    {
+        AnsiConsole.MarkupLine("[red]Error:[/] Invalid sample suite JSON.");
+        return 1;
+    }
+
+    var dataset = Dataset.Create(suite.Name, suite.Description).Value;
+    foreach (var tc in suite.TestCases)
+    {
+        dataset.AddTestCase(tc.Input, tc.ExpectedOutput, tc.ExpectedContext, tc.RequireValidJson);
+    }
+
+    var fakeClient = new FakeLlmClient();
+    var judge = new LlmJudgeEvaluator(
+        new LlmClientFactory([fakeClient]),
+        Options.Create(new LlmJudgeOptions { Enabled = true, JudgeModel = "fake-judge" }));
+    IEvaluator[] evaluators = [new ValidJsonEvaluator(), new ContainsExpectedEvaluator(), judge];
+
+    var baselineRun = await ExecuteDemoRunAsync(dataset, "v1.0.0", evaluators, injectRegression: false);
+    var candidateRun = await ExecuteDemoRunAsync(
+        dataset,
+        simulateRegression ? "v2.0.0-regressed" : "v1.1.0-candidate",
+        evaluators,
+        injectRegression: simulateRegression);
+
+    var casesById = dataset.TestCases.ToDictionary(tc => tc.Id);
+    var comparison = RunComparisonService.Compare(baselineRun, candidateRun, casesById, new ReleaseGatePolicy());
+
+    AnsiConsole.MarkupLine($"[grey]Demo Suite:[/] [bold]{Markup.Escape(dataset.Name)}[/] ({dataset.TestCases.Count} cases · $0 local execution)");
+    AnsiConsole.WriteLine();
+    RenderComparison(comparison);
+
+    return comparison.Gate.Passed ? 0 : 1;
+}
+
+static async Task<EvalRun> ExecuteDemoRunAsync(
+    Dataset dataset,
+    string promptVersion,
+    IEvaluator[] evaluators,
+    bool injectRegression)
+{
+    var run = EvalRun.Create(dataset.Id, "demo-support-agent-v1", promptVersion, "Demo agent prompt").Value;
+    var results = new List<EvalCaseResult>(dataset.TestCases.Count);
+    var index = 0;
+
+    foreach (var tc in dataset.TestCases)
+    {
+        var isRegressedCase = injectRegression && index is 0 or 14;
+        var answerText = isRegressedCase
+            ? "HALLUCINATION: You can cancel anytime within 90 days and get a free upgrade."
+            : tc.ExpectedContext ?? "Policy confirmed.";
+
+        var outputJson = JsonSerializer.Serialize(new { answer = answerText });
+        var verdicts = new List<EvalVerdict>();
+        foreach (var evaluator in evaluators.Where(e => e.CanEvaluate(tc)))
+        {
+            verdicts.Add(await evaluator.EvaluateAsync(tc, outputJson));
+        }
+
+        var passed = verdicts.All(v => v.Passed);
+        results.Add(new EvalCaseResult(
+            run.Id,
+            tc.Id,
+            outputJson,
+            passed,
+            latencyMs: 180 + (index * 12),
+            inputTokens: 90,
+            outputTokens: 32,
+            costUsd: 0.0000m,
+            verdictsJson: JsonSerializer.Serialize(verdicts)));
+        index++;
+    }
+
+    run.Complete(results);
+    return run;
+}
+
+internal sealed record SeedSuitePayload(
+    string Name,
+    string? Description,
+    List<SeedTestCasePayload>? TestCases);
+
+internal sealed record SeedTestCasePayload(
+    string Input,
+    string? ExpectedOutput,
+    string? ExpectedContext,
+    bool RequireValidJson);
