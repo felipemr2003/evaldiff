@@ -10,6 +10,20 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
         Exception exception,
         CancellationToken cancellationToken)
     {
+        if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
+        {
+            logger.LogInformation("Client aborted request {Method} {Path}",
+                httpContext.Request.Method,
+                httpContext.Request.Path);
+            httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            return true;
+        }
+
+        if (exception is BadHttpRequestException)
+        {
+            return false;
+        }
+
         logger.LogError(exception, "Unhandled exception while processing {Method} {Path}",
             httpContext.Request.Method,
             httpContext.Request.Path);

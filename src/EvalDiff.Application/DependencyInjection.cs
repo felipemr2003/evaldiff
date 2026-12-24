@@ -14,6 +14,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IEvaluator, ValidJsonEvaluator>();
         services.AddSingleton<IEvaluator, ContainsExpectedEvaluator>();
+        services.AddSingleton<IEvaluator, LlmJudgeEvaluator>();
 
         return services;
     }

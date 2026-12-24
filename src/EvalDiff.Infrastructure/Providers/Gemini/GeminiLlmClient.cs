@@ -1,12 +1,13 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using EvalDiff.Application.Providers;
 using Microsoft.Extensions.Options;
 
 namespace EvalDiff.Infrastructure.Providers.Gemini;
 
-public sealed class GeminiLlmClient(
+public sealed partial class GeminiLlmClient(
     IHttpClientFactory httpClientFactory,
     IOptions<GeminiOptions> options) : ILlmClient
 {
@@ -15,10 +16,13 @@ public sealed class GeminiLlmClient(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    [GeneratedRegex("^gemini-[a-zA-Z0-9._-]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AllowedModelRegex();
+
     public string ProviderName => "Gemini";
 
     public bool SupportsModel(string modelName) =>
-        modelName.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace(modelName) && AllowedModelRegex().IsMatch(modelName.Trim());
 
     public async Task<LlmResponse> CompleteAsync(
         LlmRequest request,
@@ -41,7 +45,7 @@ public sealed class GeminiLlmClient(
         var payload = new GeminiGenerateContentRequest(
             SystemInstruction: systemInstruction,
             Contents: [new GeminiContent(Role: "user", [new GeminiPart(request.UserPrompt)])],
-            GenerationConfig: new GeminiGenerationConfig(request.Temperature));
+            GenerationConfig: new GeminiGenerationConfig(request.Temperature, request.ResponseMimeType));
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
@@ -66,13 +70,22 @@ public sealed class GeminiLlmClient(
         var body = await response.Content.ReadFromJsonAsync<GeminiGenerateContentResponse>(cancellationToken)
             ?? throw new InvalidOperationException("Gemini API returned an empty response body.");
 
-        var text = body.Candidates?
-            .FirstOrDefault()?
-            .Content?
-            .Parts?
-            .Select(p => p.Text)
-            .Aggregate(string.Empty, (acc, part) => acc + part)
-            ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(body.PromptFeedback?.BlockReason))
+        {
+            throw new InvalidOperationException(
+                $"Gemini API blocked the prompt (blockReason: {body.PromptFeedback.BlockReason}).");
+        }
+
+        var firstCandidate = body.Candidates?.FirstOrDefault();
+        if (firstCandidate?.FinishReason is "SAFETY" or "RECITATION" or "PROHIBITED_CONTENT")
+        {
+            throw new InvalidOperationException(
+                $"Gemini API stopped generation (finishReason: {firstCandidate.FinishReason}).");
+        }
+
+        var text = firstCandidate?.Content?.Parts is { Count: > 0 } parts
+            ? string.Concat(parts.Select(p => p.Text))
+            : string.Empty;
 
         var inputTokens = body.UsageMetadata?.PromptTokenCount ?? 0;
         var outputTokens = body.UsageMetadata?.CandidatesTokenCount ?? 0;

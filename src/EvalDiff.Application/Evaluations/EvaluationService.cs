@@ -35,16 +35,27 @@ public sealed class EvaluationService(
                 Error.Validation("Dataset.Empty", "Dataset must contain at least one test case."));
         }
 
-        var clientResult = llmClientFactory.Resolve(command.ModelName);
+        var modelName = command.ModelName?.Trim() ?? string.Empty;
+        var runResult = EvalRun.Create(command.DatasetId, modelName, command.PromptVersion, command.SystemPrompt);
+        if (runResult.IsFailure)
+        {
+            return Result.Failure<EvalRunDto>(runResult.Error);
+        }
+
+        var clientResult = llmClientFactory.Resolve(modelName);
         if (clientResult.IsFailure)
         {
             return Result.Failure<EvalRunDto>(clientResult.Error);
         }
 
-        var runResult = EvalRun.Create(command.DatasetId, command.ModelName, command.PromptVersion, command.SystemPrompt);
-        if (runResult.IsFailure)
+        var explicitJudgeModel = command.JudgeModel?.Trim();
+        if (!string.IsNullOrWhiteSpace(explicitJudgeModel))
         {
-            return Result.Failure<EvalRunDto>(runResult.Error);
+            var judgeClientResult = llmClientFactory.Resolve(explicitJudgeModel);
+            if (judgeClientResult.IsFailure)
+            {
+                return Result.Failure<EvalRunDto>(judgeClientResult.Error);
+            }
         }
 
         var run = runResult.Value;
@@ -52,39 +63,55 @@ public sealed class EvaluationService(
         await evalRuns.AddAsync(run, cancellationToken);
 
         var llmClient = clientResult.Value;
+        var evaluationContext = new EvaluationContext(explicitJudgeModel);
         using var semaphore = new SemaphoreSlim(Math.Max(1, maxConcurrency));
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
+        EvalCaseResult[] results;
         try
         {
             var tasks = dataset.TestCases.Select(async testCase =>
             {
-                await semaphore.WaitAsync(cancellationToken);
+                await semaphore.WaitAsync(runCts.Token);
                 try
                 {
                     var sw = Stopwatch.StartNew();
                     var response = await llmClient.CompleteAsync(
-                        new LlmRequest(command.ModelName, command.SystemPrompt, testCase.Input),
-                        cancellationToken);
+                        new LlmRequest(modelName, command.SystemPrompt, testCase.Input),
+                        runCts.Token);
                     sw.Stop();
 
                     var verdicts = new List<EvalVerdict>();
                     foreach (var evaluator in _evaluators.Where(e => e.CanEvaluate(testCase)))
                     {
-                        var verdict = await evaluator.EvaluateAsync(testCase, response.Text, cancellationToken);
+                        var verdict = await evaluator.EvaluateAsync(
+                            testCase,
+                            response.Text,
+                            evaluationContext,
+                            runCts.Token);
                         verdicts.Add(verdict);
                     }
 
                     var passed = verdicts.Count == 0 || verdicts.All(v => v.Passed);
+                    var totalInputTokens = response.InputTokens + verdicts.Sum(v => v.InputTokens);
+                    var totalOutputTokens = response.OutputTokens + verdicts.Sum(v => v.OutputTokens);
+                    var totalCostUsd = response.CostUsd + verdicts.Sum(v => v.CostUsd);
+
                     return new EvalCaseResult(
                         run.Id,
                         testCase.Id,
                         response.Text,
                         passed,
                         sw.ElapsedMilliseconds,
-                        response.InputTokens,
-                        response.OutputTokens,
-                        response.CostUsd,
+                        totalInputTokens,
+                        totalOutputTokens,
+                        totalCostUsd,
                         JsonSerializer.Serialize(verdicts));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await runCts.CancelAsync();
+                    throw;
                 }
                 finally
                 {
@@ -92,18 +119,23 @@ public sealed class EvaluationService(
                 }
             });
 
-            var results = await Task.WhenAll(tasks);
-            run.Complete(results);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-
-            return Result.Success(ToDto(run));
+            results = await Task.WhenAll(tasks);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            run.MarkFailed(ex.Message);
+            var failureReason = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
+            run.MarkFailed(failureReason);
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
-            return Result.Failure<EvalRunDto>(Error.Failure("EvalRun.ExecutionFailed", ex.Message));
+            return Result.Failure<EvalRunDto>(
+                Error.Failure(
+                    "EvalRun.ExecutionFailed",
+                    "Evaluation run execution failed while calling the target LLM provider. Inspect server logs for details."));
         }
+
+        run.Complete(results);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(ToDto(run));
     }
 
     public async Task<Result<EvalRunDto>> GetRunByIdAsync(

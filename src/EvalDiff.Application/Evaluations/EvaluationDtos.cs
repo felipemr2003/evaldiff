@@ -3,13 +3,20 @@ namespace EvalDiff.Application.Evaluations;
 public sealed record EvalVerdict(
     string EvaluatorName,
     bool Passed,
-    string Reason);
+    string Reason,
+    int InputTokens = 0,
+    int OutputTokens = 0,
+    decimal CostUsd = 0m);
+
+public sealed record EvaluationContext(
+    string? JudgeModel = null);
 
 public sealed record TriggerEvalRunCommand(
     Guid DatasetId,
     string ModelName,
     string PromptVersion,
-    string SystemPrompt);
+    string SystemPrompt,
+    string? JudgeModel = null);
 
 public sealed record EvalCaseResultDto(
     Guid Id,

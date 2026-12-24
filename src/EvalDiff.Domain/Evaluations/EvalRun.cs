@@ -46,7 +46,19 @@ public sealed class EvalRun : BaseEntity
             return Result.Failure<EvalRun>(Error.Validation("EvalRun.EmptyPromptVersion", "PromptVersion is required."));
         }
 
-        return Result.Success(new EvalRun(datasetId, modelName.Trim(), promptVersion.Trim(), systemPrompt ?? string.Empty));
+        var trimmedModel = modelName.Trim();
+        if (trimmedModel.Length > 150)
+        {
+            return Result.Failure<EvalRun>(Error.Validation("EvalRun.ModelTooLong", "ModelName must not exceed 150 characters."));
+        }
+
+        var trimmedVersion = promptVersion.Trim();
+        if (trimmedVersion.Length > 100)
+        {
+            return Result.Failure<EvalRun>(Error.Validation("EvalRun.PromptVersionTooLong", "PromptVersion must not exceed 100 characters."));
+        }
+
+        return Result.Success(new EvalRun(datasetId, trimmedModel, trimmedVersion, systemPrompt ?? string.Empty));
     }
 
     public void MarkRunning()

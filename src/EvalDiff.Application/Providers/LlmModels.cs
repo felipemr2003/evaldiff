@@ -4,7 +4,8 @@ public sealed record LlmRequest(
     string Model,
     string SystemPrompt,
     string UserPrompt,
-    double Temperature = 0.0);
+    double Temperature = 0.0,
+    string? ResponseMimeType = null);
 
 public sealed record LlmResponse(
     string Text,
