@@ -17,7 +17,7 @@ export class PipelineXrayService {
   readonly selectedTrace = signal<TraceEvent | null>(null);
 
   startTrace(blueprint: TraceBlueprint): string {
-    const id = crypto.randomUUID();
+    const id = this.generateTraceId();
     const stages = this.buildStages(blueprint.usedLayers, 'active', blueprint.layerDetails);
 
     const event: TraceEvent = {
@@ -75,6 +75,13 @@ export class PipelineXrayService {
 
   selectTrace(trace: TraceEvent): void {
     this.selectedTrace.set(trace);
+  }
+
+  private generateTraceId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return `trace-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   private updateTrace(id: string, updater: (trace: TraceEvent) => TraceEvent): void {

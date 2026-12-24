@@ -1,25 +1,42 @@
-import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, Output, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  HostListener,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild
+} from '@angular/core';
 import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
 
 @Component({
   selector: 'app-pipeline-xray',
   standalone: true,
-  imports: [CommonModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (open) {
+    @if (open()) {
       <div class="drawer-backdrop" (click)="close.emit()"></div>
-      <aside class="drawer-panel" role="dialog" aria-label="Raio-X da Arquitetura">
+      <aside
+        #drawerPanel
+        class="drawer-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="xray-drawer-title"
+        tabindex="-1"
+      >
         <div class="drawer-header">
           <div>
             <span class="eyebrow">RAIO-X DA ARQUITETURA (.NET 10)</span>
-            <h3>O que aconteceu no backend</h3>
+            <h2 id="xray-drawer-title">O que aconteceu no backend</h2>
           </div>
-          <button type="button" class="icon-close" (click)="close.emit()" aria-label="Fechar">×</button>
+          <button type="button" class="icon-close" (click)="close.emit()" aria-label="Fechar Raio-X">×</button>
         </div>
 
         @if (xray.selectedTrace(); as trace) {
-          <!-- Active call banner -->
           <div class="call-banner" [class.error]="trace.outcome === 'error'">
             <div class="call-row">
               <span class="method" [class.post]="trace.method === 'POST'">{{ trace.method }}</span>
@@ -42,20 +59,37 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
             </p>
           </div>
 
-          <!-- Tabs inside drawer -->
-          <div class="drawer-tabs">
-            <button type="button" [class.active]="activeTab() === 'flow'" (click)="activeTab.set('flow')">
+          <div class="drawer-tabs" role="tablist" aria-label="Abas de inspeção">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="activeTab() === 'flow'"
+              [class.active]="activeTab() === 'flow'"
+              (click)="activeTab.set('flow')"
+            >
               Fluxo ({{ activeStages().length }} camadas)
             </button>
-            <button type="button" [class.active]="activeTab() === 'req'" (click)="activeTab.set('req')">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="activeTab() === 'req'"
+              [class.active]="activeTab() === 'req'"
+              (click)="activeTab.set('req')"
+            >
               Request JSON
             </button>
-            <button type="button" [class.active]="activeTab() === 'res'" (click)="activeTab.set('res')">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="activeTab() === 'res'"
+              [class.active]="activeTab() === 'res'"
+              (click)="activeTab.set('res')"
+            >
               Response JSON
             </button>
           </div>
 
-          <div class="drawer-body">
+          <div class="drawer-body" role="tabpanel">
             @if (activeTab() === 'flow') {
               <div class="timeline">
                 @for (stage of activeStages(); track stage.id; let idx = $index; let last = $last) {
@@ -88,11 +122,11 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
             }
 
             @if (activeTab() === 'req') {
-              <pre class="code-box">{{ formatJson(trace.requestPayload ?? '// Sem body (requisição GET)') }}</pre>
+              <pre class="code-box">{{ formattedRequest() }}</pre>
             }
 
             @if (activeTab() === 'res') {
-              <pre class="code-box">{{ formatJson(trace.responsePayload ?? '// Aguardando resposta da API...') }}</pre>
+              <pre class="code-box">{{ formattedResponse() }}</pre>
             }
           </div>
 
@@ -157,9 +191,9 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.08em;
-      color: #2563eb;
+      color: #1d4ed8;
     }
-    .drawer-header h3 {
+    .drawer-header h2 {
       margin: 2px 0 0;
       font-size: 16px;
       font-weight: 700;
@@ -171,7 +205,7 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
       border-radius: 8px;
       border: 1px solid #e2e8f0;
       background: #f8fafc;
-      color: #475569;
+      color: #334155;
       font-size: 20px;
       line-height: 1;
       cursor: pointer;
@@ -229,7 +263,7 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
     .duration {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
-      color: #64748b;
+      color: #475569;
     }
     .call-explain {
       margin: 0;
@@ -251,12 +285,12 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
       padding: 8px 12px;
       font-size: 12.5px;
       font-weight: 600;
-      color: #64748b;
+      color: #475569;
       cursor: pointer;
     }
     .drawer-tabs button.active {
-      color: #2563eb;
-      border-bottom-color: #2563eb;
+      color: #1d4ed8;
+      border-bottom-color: #1d4ed8;
     }
 
     .drawer-body {
@@ -264,14 +298,8 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
       overflow-y: auto;
       padding: 16px 20px;
     }
-    .timeline {
-      display: flex;
-      flex-direction: column;
-    }
-    .tl-item {
-      display: flex;
-      gap: 12px;
-    }
+    .timeline { display: flex; flex-direction: column; }
+    .tl-item { display: flex; gap: 12px; }
     .tl-rail {
       display: flex;
       flex-direction: column;
@@ -291,9 +319,9 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
       align-items: center;
       justify-content: center;
     }
-    .tl-item[data-status="done"] .tl-node { background: #10b981; color: #fff; }
+    .tl-item[data-status="done"] .tl-node { background: #047857; color: #fff; }
     .tl-item[data-status="active"] .tl-node { background: #2563eb; color: #fff; }
-    .tl-item[data-status="error"] .tl-node { background: #ef4444; color: #fff; }
+    .tl-item[data-status="error"] .tl-node { background: #dc2626; color: #fff; }
     .tl-line {
       width: 2px;
       flex: 1;
@@ -319,8 +347,8 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
       margin-bottom: 4px;
     }
     .tl-head strong { font-size: 13px; color: #0f172a; }
-    .tl-layer { font-size: 11px; color: #64748b; }
-    .tl-desc { font-size: 12px; color: #475569; line-height: 1.4; }
+    .tl-layer { font-size: 11px; color: #475569; }
+    .tl-desc { font-size: 12px; color: #334155; line-height: 1.4; }
 
     .info-note {
       margin-top: 8px;
@@ -364,7 +392,7 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
     .footer-label {
       font-size: 11px;
       font-weight: 700;
-      color: #64748b;
+      color: #475569;
       text-transform: uppercase;
       margin-bottom: 8px;
     }
@@ -402,16 +430,19 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
     }
     .mini-m.post { color: #15803d; }
     .recent-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .recent-ms { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #64748b; }
-    .drawer-empty { padding: 28px 20px; font-size: 13px; color: #64748b; }
+    .recent-ms { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #475569; }
+    .drawer-empty { padding: 28px 20px; font-size: 13px; color: #475569; }
   `]
 })
 export class PipelineXrayComponent {
-  @Input() open = false;
-  @Output() close = new EventEmitter<void>();
+  readonly open = input<boolean>(false);
+  readonly close = output<void>();
 
   readonly xray = inject(PipelineXrayService);
   readonly activeTab = signal<'flow' | 'req' | 'res'>('flow');
+
+  private readonly drawerPanel = viewChild<ElementRef<HTMLElement>>('drawerPanel');
+  private previouslyFocused: HTMLElement | null = null;
 
   readonly activeStages = computed(() =>
     (this.xray.selectedTrace()?.stages ?? []).filter((s) => s.status !== 'skipped')
@@ -421,7 +452,37 @@ export class PipelineXrayComponent {
     (this.xray.selectedTrace()?.stages ?? []).filter((s) => s.status === 'skipped').length
   );
 
-  formatJson(value: unknown): string {
+  readonly formattedRequest = computed(() =>
+    this.formatJson(this.xray.selectedTrace()?.requestPayload ?? '// Sem body (requisição GET)')
+  );
+
+  readonly formattedResponse = computed(() =>
+    this.formatJson(this.xray.selectedTrace()?.responsePayload ?? '// Aguardando resposta da API...')
+  );
+
+  constructor() {
+    effect(() => {
+      if (this.open()) {
+        this.previouslyFocused =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        queueMicrotask(() => this.drawerPanel()?.nativeElement.focus());
+      } else if (this.previouslyFocused) {
+        this.previouslyFocused.focus();
+        this.previouslyFocused = null;
+      }
+    });
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.open()) {
+      this.close.emit();
+    }
+  }
+
+  private formatJson(value: unknown): string {
     if (typeof value === 'string') return value;
     try {
       return JSON.stringify(value, null, 2);
