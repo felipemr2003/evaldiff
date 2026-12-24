@@ -11,6 +11,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IDatasetService, DatasetService>();
         services.AddScoped<IEvaluationService, EvaluationService>();
+        services.AddScoped<IRunComparisonService, RunComparisonService>();
 
         services.AddSingleton<IEvaluator, ValidJsonEvaluator>();
         services.AddSingleton<IEvaluator, ContainsExpectedEvaluator>();
