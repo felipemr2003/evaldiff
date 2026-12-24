@@ -8,6 +8,7 @@ import {
   DatasetDto,
   EvalRunDto,
   EvalRunSummaryDto,
+  RunComparisonDto,
   TestCaseDto,
   TriggerEvalRunCommand
 } from '../models/evaldiff.models';
@@ -155,6 +156,46 @@ export class EvalDiffApiService {
       () => firstValueFrom(this.http.get<EvalRunDto>(`/api/v1/runs/${encodedId}`, { observe: 'response' })),
       (res) =>
         `Execução "${res.promptVersion}" (${res.modelName}) lida do PostgreSQL 17: Pass Rate ${(res.passRate * 100).toFixed(0)}%.`
+    );
+  }
+
+  compareRuns(
+    baselineId: string,
+    candidateId: string,
+    options?: {
+      maxPassRateDrop?: number;
+      maxRegressions?: number;
+    }
+  ): Promise<RunComparisonDto> {
+    const params = new URLSearchParams({
+      baselineId,
+      candidateId
+    });
+    if (options?.maxPassRateDrop !== undefined && Number.isFinite(options.maxPassRateDrop)) {
+      params.set('maxPassRateDrop', String(options.maxPassRateDrop));
+    }
+    if (options?.maxRegressions !== undefined && Number.isFinite(options.maxRegressions)) {
+      params.set('maxRegressions', String(options.maxRegressions));
+    }
+
+    const path = `/api/v1/runs/compare?${params.toString()}`;
+    return this.tracedCall(
+      {
+        method: 'GET',
+        path,
+        actionTitle: 'Comparar Runs A/B (Release Gate)',
+        explanation:
+          'EvalRunEndpoints -> RunComparisonService -> calcula deltas de PassRate, p95, FinOps e regressões (PASS -> FAIL).',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'GET /api/v1/runs/compare',
+          application: 'RunComparisonService.CompareRunsAsync() + ReleaseGatePolicy',
+          postgres: 'SELECT eval_runs + eval_case_results (Baseline & Candidate)'
+        }
+      },
+      () => firstValueFrom(this.http.get<RunComparisonDto>(path, { observe: 'response' })),
+      (res) =>
+        `Diff A/B concluído (${res.baseline.promptVersion} -> ${res.candidate.promptVersion}): ${res.regressionsCount} regressão(ões), ${res.improvementsCount} melhoria(s) | Gate: ${res.gate.passed ? 'APROVADO' : 'BLOQUEADO'}.`
     );
   }
 
