@@ -16,6 +16,12 @@ public sealed class EvalRunEndpoints : IEndpointModule
             .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
             .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
 
+        group.MapGet("/compare", CompareAsync)
+            .WithName("CompareEvalRuns")
+            .Produces<RunComparisonDto>(StatusCodes.Status200OK)
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
+
         group.MapGet("/{runId:guid}", GetByIdAsync)
             .WithName("GetEvalRunById")
             .Produces<EvalRunDto>(StatusCodes.Status200OK)
@@ -31,6 +37,28 @@ public sealed class EvalRunEndpoints : IEndpointModule
         return result.IsFailure
             ? result.ToProblemDetails()
             : Results.Created($"/api/v1/runs/{result.Value.Id}", result.Value);
+    }
+
+    private static async Task<IResult> CompareAsync(
+        Guid baselineId,
+        Guid candidateId,
+        double? maxPassRateDrop,
+        int? maxRegressions,
+        double? maxP95LatencyIncreasePct,
+        decimal? maxCostIncreasePct,
+        IRunComparisonService comparisonService,
+        CancellationToken cancellationToken)
+    {
+        var policy = new ReleaseGatePolicy(
+            MaxPassRateDrop: maxPassRateDrop ?? 0.05,
+            MaxRegressions: maxRegressions ?? 0,
+            MaxP95LatencyIncreasePct: maxP95LatencyIncreasePct,
+            MaxCostIncreasePct: maxCostIncreasePct);
+
+        var result = await comparisonService.CompareRunsAsync(baselineId, candidateId, policy, cancellationToken);
+        return result.IsFailure
+            ? result.ToProblemDetails()
+            : Results.Ok(result.Value);
     }
 
     private static async Task<IResult> GetByIdAsync(

@@ -58,6 +58,17 @@
       <button
         type="button"
         class="nav-item"
+        [class.active]="activeView() === 'compare'"
+        [attr.aria-current]="activeView() === 'compare' ? 'page' : null"
+        (click)="activeView.set('compare')"
+      >
+        <span class="nav-icon" aria-hidden="true">⇄</span>
+        <span class="nav-text">Comparar A/B</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
         [class.active]="activeView() === 'cases'"
         [attr.aria-current]="activeView() === 'cases' ? 'page' : null"
         (click)="activeView.set('cases')"
@@ -102,6 +113,8 @@
       <div class="topbar-left">
         @if (activeView() === 'evaluate') {
           <h1>Avaliar Prompt / Modelo</h1>
+        } @else if (activeView() === 'compare') {
+          <h1>Comparador A/B &amp; Release Gate</h1>
         } @else if (activeView() === 'cases') {
           <h1>Cenários de Teste</h1>
         } @else {
@@ -391,7 +404,16 @@
           }
         }
 
-        <!-- VIEW 2: TEST CASES -->
+        <!-- VIEW 2: COMPARE A/B -->
+        @if (activeView() === 'compare') {
+          <app-run-compare
+            [runs]="runs()"
+            [datasetName]="ds.name"
+            (goToEvaluate)="activeView.set('evaluate')"
+          />
+        }
+
+        <!-- VIEW 3: TEST CASES -->
         @if (activeView() === 'cases') {
           <div class="view-toolbar">
             <p class="view-sub">

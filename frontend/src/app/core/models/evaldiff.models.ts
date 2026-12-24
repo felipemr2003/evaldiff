@@ -108,6 +108,58 @@ export interface TriggerEvalRunCommand {
   judgeModel?: string | null;
 }
 
+export type CaseDiffStatus =
+  | 'Regression'
+  | 'Improvement'
+  | 'UnchangedPass'
+  | 'UnchangedFail'
+  | 'Added'
+  | 'Removed';
+
+export interface ReleaseGateEvaluationDto {
+  passed: boolean;
+  violations: string[];
+}
+
+export interface CaseDiffDto {
+  testCaseId: string;
+  input: string;
+  expectedContext?: string | null;
+  status: CaseDiffStatus;
+  baselinePassed?: boolean | null;
+  candidatePassed?: boolean | null;
+  baselineOutput?: string | null;
+  candidateOutput?: string | null;
+  baselineLatencyMs?: number | null;
+  candidateLatencyMs?: number | null;
+  baselineCostUsd?: number | null;
+  candidateCostUsd?: number | null;
+  baselineVerdictsJson?: string | null;
+  candidateVerdictsJson?: string | null;
+}
+
+export interface RunComparisonDto {
+  datasetId: string;
+  baseline: EvalRunSummaryDto;
+  candidate: EvalRunSummaryDto;
+  passRateDelta: number;
+  p95LatencyDeltaMs: number;
+  costDeltaUsd: number;
+  baselineProjectedCostPer1kUsd: number;
+  candidateProjectedCostPer1kUsd: number;
+  totalCasesCompared: number;
+  regressionsCount: number;
+  improvementsCount: number;
+  unchangedPassCount: number;
+  unchangedFailCount: number;
+  addedCount?: number;
+  removedCount?: number;
+  gate: ReleaseGateEvaluationDto;
+  regressions: CaseDiffDto[];
+  improvements: CaseDiffDto[];
+  allCases: CaseDiffDto[];
+}
+
 export type LayerStageId = 'api' | 'application' | 'provider' | 'evaluators' | 'postgres';
 export type LayerStatus = 'idle' | 'active' | 'done' | 'skipped' | 'error';
 
