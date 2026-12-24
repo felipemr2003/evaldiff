@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace EvalDiff.Infrastructure.Providers.Gemini;
 
-public sealed class GeminiOptions
+public sealed class GeminiOptions : IValidatableObject
 {
     public const string SectionName = "Providers:Gemini";
     public const string HttpClientName = "GeminiLlm";
@@ -32,5 +32,16 @@ public sealed class GeminiOptions
         var inputCost = (inputTokens / 1_000_000m) * InputPricePerMillionTokensUsd;
         var outputCost = (outputTokens / 1_000_000m) * OutputPricePerMillionTokensUsd;
         return Math.Round(inputCost + outputCost, 8, MidpointRounding.AwayFromZero);
+    }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            yield return new ValidationResult(
+                "Providers:Gemini:BaseUrl must use an absolute https:// URL to protect API credentials in transit.",
+                [nameof(BaseUrl)]);
+        }
     }
 }

@@ -47,10 +47,45 @@ export interface EvalRunDto extends EvalRunSummaryDto {
   results: EvalCaseResultDto[];
 }
 
-export interface EvalVerdict {
-  EvaluatorName: string;
-  Passed: boolean;
-  Reason: string;
+export interface NormalizedEvalVerdict {
+  evaluatorName: string;
+  passed: boolean;
+  reason: string;
+  isLlmJudge: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+export function parseNormalizedVerdicts(verdictsJson: string): NormalizedEvalVerdict[] {
+  try {
+    const parsed: unknown = JSON.parse(verdictsJson);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object')
+      .map((item) => {
+        const rawName = item['EvaluatorName'] ?? item['evaluatorName'];
+        const rawPassed = item['Passed'] ?? item['passed'];
+        const rawReason = item['Reason'] ?? item['reason'];
+        const rawIn = item['InputTokens'] ?? item['inputTokens'];
+        const rawOut = item['OutputTokens'] ?? item['outputTokens'];
+        const rawCost = item['CostUsd'] ?? item['costUsd'];
+
+        const evaluatorName = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : 'Evaluator';
+        return {
+          evaluatorName,
+          passed: Boolean(rawPassed),
+          reason: typeof rawReason === 'string' ? rawReason : '',
+          isLlmJudge: evaluatorName.toLowerCase().includes('judge'),
+          inputTokens: typeof rawIn === 'number' && Number.isFinite(rawIn) ? rawIn : 0,
+          outputTokens: typeof rawOut === 'number' && Number.isFinite(rawOut) ? rawOut : 0,
+          costUsd: typeof rawCost === 'number' && Number.isFinite(rawCost) ? rawCost : 0
+        };
+      });
+  } catch {
+    return [];
+  }
 }
 
 export interface CreateDatasetCommand {
@@ -70,6 +105,7 @@ export interface TriggerEvalRunCommand {
   modelName: string;
   promptVersion: string;
   systemPrompt: string;
+  judgeModel?: string | null;
 }
 
 export type LayerStageId = 'api' | 'application' | 'provider' | 'evaluators' | 'postgres';

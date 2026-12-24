@@ -25,7 +25,19 @@ public sealed class Dataset : BaseEntity
             return Result.Failure<Dataset>(Error.Validation("Dataset.EmptyName", "Dataset name is required."));
         }
 
-        return Result.Success(new Dataset(name.Trim(), description?.Trim() ?? string.Empty));
+        var trimmedName = name.Trim();
+        if (trimmedName.Length > 200)
+        {
+            return Result.Failure<Dataset>(Error.Validation("Dataset.NameTooLong", "Dataset name must not exceed 200 characters."));
+        }
+
+        var trimmedDescription = description?.Trim() ?? string.Empty;
+        if (trimmedDescription.Length > 1000)
+        {
+            return Result.Failure<Dataset>(Error.Validation("Dataset.DescriptionTooLong", "Dataset description must not exceed 1000 characters."));
+        }
+
+        return Result.Success(new Dataset(trimmedName, trimmedDescription));
     }
 
     public Result<TestCase> AddTestCase(

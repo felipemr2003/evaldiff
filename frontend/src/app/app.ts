@@ -1,23 +1,45 @@
-import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   DatasetDetailDto,
   DatasetDto,
   EvalRunDto,
   EvalRunSummaryDto,
-  EvalVerdict
+  NormalizedEvalVerdict,
+  TestCaseDto,
+  parseNormalizedVerdicts
 } from './core/models/evaldiff.models';
-import { EvalDiffApiService } from './core/services/evaldiff-api.service';
+import { EvalDiffApiService, extractApiErrorMessage } from './core/services/evaldiff-api.service';
 import { PipelineXrayService } from './core/services/pipeline-xray.service';
 import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.component';
+import { ModalDialogComponent } from './shared/modal-dialog.component';
 
 type ActiveView = 'evaluate' | 'cases' | 'history';
+
+interface ResultViewModel {
+  id: string;
+  testCaseId: string;
+  question: string;
+  expectedContext: string | null;
+  passed: boolean;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  previewAnswer: string;
+  prettyOutput: string;
+  verdicts: NormalizedEvalVerdict[];
+  judgeVerdicts: NormalizedEvalVerdict[];
+}
+
+const PASS_RATE_GATE = 0.9;
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, FormsModule, PipelineXrayComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, PipelineXrayComponent, ModalDialogComponent],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -25,6 +47,10 @@ export class App implements OnInit {
   private readonly api = inject(EvalDiffApiService);
   readonly xray = inject(PipelineXrayService);
 
+  private datasetLoadSeq = 0;
+  private runLoadSeq = 0;
+
+  readonly passRateGate = PASS_RATE_GATE;
   readonly activeView = signal<ActiveView>('evaluate');
   readonly xrayOpen = signal(false);
 
@@ -34,44 +60,103 @@ export class App implements OnInit {
   readonly runs = signal<EvalRunSummaryDto[]>([]);
   readonly selectedRun = signal<EvalRunDto | null>(null);
 
-  readonly isLoadingInitial = signal(false);
+  readonly isLoadingInitial = signal(true);
+  readonly isLoadingDataset = signal(false);
+  readonly isLoadingRun = signal(false);
   readonly isSavingDataset = signal(false);
   readonly isSavingCase = signal(false);
   readonly isRunningEval = signal(false);
-  readonly errorBanner = signal<string | null>(null);
 
-  // Clean modals (progressive disclosure)
+  readonly errorBanner = signal<string | null>(null);
+  readonly datasetModalError = signal<string | null>(null);
+  readonly caseModalError = signal<string | null>(null);
+
   readonly showNewDatasetModal = signal(false);
   readonly showNewCaseModal = signal(false);
   readonly expandedOutputIds = signal<Set<string>>(new Set());
 
-  // New Dataset form
-  newDatasetName = '';
-  newDatasetDescription = '';
+  // New Dataset form (signals for OnPush)
+  readonly newDatasetName = signal('');
+  readonly newDatasetDescription = signal('');
 
   // New TestCase form
-  newCaseInput = '';
-  newCaseExpectedOutput = '';
-  newCaseExpectedContext = '';
-  newCaseRequireJson = true;
+  readonly newCaseInput = signal('');
+  readonly newCaseExpectedOutput = signal('');
+  readonly newCaseExpectedContext = signal('');
+  readonly newCaseRequireJson = signal(true);
 
   // Trigger EvalRun form
-  selectedModel = 'gemini-3.5-flash-lite';
-  promptVersion = 'v1.0.0';
-  systemPrompt =
-    "You are a helpful customer support assistant. Return ONLY raw valid JSON (no markdown fences) with a single field 'answer'.";
+  readonly selectedModel = signal('gemini-3.5-flash-lite');
+  readonly selectedJudgeModel = signal('');
+  readonly promptVersion = signal('v1.0.0');
+  readonly systemPrompt = signal(
+    "You are a helpful customer support assistant. Return ONLY raw valid JSON (no markdown fences) with a single field 'answer'."
+  );
 
   readonly availableModels = [
     { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real)' },
     { value: 'fake-gpt-4o-mini', label: 'fake-gpt-4o-mini (Simulado Local — $0)' }
   ];
 
-  readonly testCaseMap = computed(() => {
-    const map = new Map<string, string>();
+  readonly availableJudgeModels = [
+    { value: '', label: 'Padrão do servidor (fake-judge — $0)' },
+    { value: 'fake-judge', label: 'fake-judge (Juiz Simulado — $0)' },
+    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real)' }
+  ];
+
+  readonly testCaseById = computed(() => {
+    const map = new Map<string, TestCaseDto>();
     for (const tc of this.selectedDataset()?.testCases ?? []) {
-      map.set(tc.id, tc.input);
+      map.set(tc.id, tc);
     }
     return map;
+  });
+
+  readonly judgeReadyCaseCount = computed(() =>
+    (this.selectedDataset()?.testCases ?? []).filter((tc) => Boolean(tc.expectedContext?.trim())).length
+  );
+
+  readonly hasSelfEvaluationBias = computed(() => {
+    const judge = this.selectedJudgeModel().trim().toLowerCase();
+    return Boolean(judge) && judge === this.selectedModel().trim().toLowerCase();
+  });
+
+  readonly canTriggerEval = computed(() => {
+    const ds = this.selectedDataset();
+    return (
+      !this.isRunningEval() &&
+      Boolean(ds && ds.testCases.length > 0) &&
+      Boolean(this.promptVersion().trim()) &&
+      Boolean(this.systemPrompt().trim())
+    );
+  });
+
+  // Memoized view models eliminate repeated JSON.parse() during template change detection
+  readonly resultViewModels = computed<ResultViewModel[]>(() => {
+    const run = this.selectedRun();
+    if (!run) return [];
+    const tcMap = this.testCaseById();
+
+    return run.results.map((res, idx) => {
+      const tc = tcMap.get(res.testCaseId);
+      const verdicts = parseNormalizedVerdicts(res.verdictsJson);
+      return {
+        id: res.id,
+        testCaseId: res.testCaseId,
+        question: tc?.input ?? `Cenário #${idx + 1}`,
+        expectedContext: tc?.expectedContext?.trim() || null,
+        passed: res.passed,
+        latencyMs: res.latencyMs,
+        inputTokens: res.inputTokens,
+        outputTokens: res.outputTokens,
+        totalTokens: res.inputTokens + res.outputTokens,
+        costUsd: res.costUsd,
+        previewAnswer: this.buildPreviewAnswer(res.actualOutput),
+        prettyOutput: this.formatPrettyOutput(res.actualOutput),
+        verdicts,
+        judgeVerdicts: verdicts.filter((v) => v.isLlmJudge)
+      };
+    });
   });
 
   async ngOnInit(): Promise<void> {
@@ -87,7 +172,7 @@ export class App implements OnInit {
       this.apiHealthy.set(healthy);
       if (!healthy) {
         this.errorBanner.set(
-          'API .NET 10 (localhost:5026) está offline. Suba EvalDiff.Api para testar ao vivo.'
+          'A API .NET 10 está offline ou inacessível pelo proxy. Suba EvalDiff.Api e clique em "Tentar reconectar".'
         );
         return;
       }
@@ -106,52 +191,98 @@ export class App implements OnInit {
         this.runs.set([]);
         this.selectedRun.set(null);
       }
-    } catch {
-      this.errorBanner.set('Não foi possível conectar na API.');
+    } catch (err) {
+      this.apiHealthy.set(false);
+      this.errorBanner.set(extractApiErrorMessage(err, 'Não foi possível conectar na API.'));
     } finally {
       this.isLoadingInitial.set(false);
     }
   }
 
   async selectDataset(datasetId: string): Promise<void> {
+    if (!datasetId || this.isRunningEval()) return;
+
+    const seq = ++this.datasetLoadSeq;
+    this.isLoadingDataset.set(true);
     this.errorBanner.set(null);
+
     try {
       const [detail, runList] = await Promise.all([
         this.api.getDatasetById(datasetId),
         this.api.listRunsByDataset(datasetId)
       ]);
+      if (seq !== this.datasetLoadSeq) return;
+
       this.selectedDataset.set(detail);
       this.runs.set(runList);
 
       if (runList.length > 0) {
         await this.loadRun(runList[0].id);
       } else {
+        this.runLoadSeq++;
         this.selectedRun.set(null);
       }
-    } catch {
-      this.errorBanner.set('Erro ao carregar o dataset selecionado.');
+    } catch (err) {
+      if (seq !== this.datasetLoadSeq) return;
+      this.errorBanner.set(extractApiErrorMessage(err, 'Erro ao carregar o dataset selecionado.'));
+    } finally {
+      if (seq === this.datasetLoadSeq) {
+        this.isLoadingDataset.set(false);
+      }
     }
   }
 
+  openNewDatasetModal(): void {
+    this.datasetModalError.set(null);
+    this.showNewDatasetModal.set(true);
+  }
+
+  closeNewDatasetModal(): void {
+    if (this.isSavingDataset()) return;
+    this.showNewDatasetModal.set(false);
+    this.datasetModalError.set(null);
+    this.newDatasetName.set('');
+    this.newDatasetDescription.set('');
+  }
+
+  openNewCaseModal(): void {
+    this.caseModalError.set(null);
+    this.showNewCaseModal.set(true);
+  }
+
+  closeNewCaseModal(): void {
+    if (this.isSavingCase()) return;
+    this.showNewCaseModal.set(false);
+    this.caseModalError.set(null);
+    this.newCaseInput.set('');
+    this.newCaseExpectedOutput.set('');
+    this.newCaseExpectedContext.set('');
+    this.newCaseRequireJson.set(true);
+  }
+
   async createDataset(): Promise<void> {
-    if (!this.newDatasetName.trim()) return;
+    const name = this.newDatasetName().trim();
+    if (!name || this.isSavingDataset()) return;
+
     this.isSavingDataset.set(true);
-    this.errorBanner.set(null);
+    this.datasetModalError.set(null);
 
     try {
       const created = await this.api.createDataset({
-        name: this.newDatasetName.trim(),
-        description: this.newDatasetDescription.trim()
+        name,
+        description: this.newDatasetDescription().trim()
       });
 
       this.datasets.update((list) => [created, ...list]);
-      this.newDatasetName = '';
-      this.newDatasetDescription = '';
+      this.newDatasetName.set('');
+      this.newDatasetDescription.set('');
       this.showNewDatasetModal.set(false);
       await this.selectDataset(created.id);
       this.activeView.set('cases');
-    } catch {
-      this.errorBanner.set('Erro ao criar dataset. Abra o Raio-X para ver detalhes.');
+    } catch (err) {
+      this.datasetModalError.set(
+        extractApiErrorMessage(err, 'Erro ao criar dataset. Abra o Raio-X para ver detalhes.')
+      );
     } finally {
       this.isSavingDataset.set(false);
     }
@@ -159,30 +290,33 @@ export class App implements OnInit {
 
   async addTestCase(): Promise<void> {
     const dataset = this.selectedDataset();
-    if (!dataset || !this.newCaseInput.trim()) return;
+    const input = this.newCaseInput().trim();
+    if (!dataset || !input || this.isSavingCase()) return;
 
     this.isSavingCase.set(true);
-    this.errorBanner.set(null);
+    this.caseModalError.set(null);
 
     try {
       const created = await this.api.addTestCase(dataset.id, {
-        input: this.newCaseInput.trim(),
-        expectedOutput: this.newCaseExpectedOutput.trim() || null,
-        expectedContext: this.newCaseExpectedContext.trim() || null,
-        requireValidJson: this.newCaseRequireJson
+        input,
+        expectedOutput: this.newCaseExpectedOutput().trim() || null,
+        expectedContext: this.newCaseExpectedContext().trim() || null,
+        requireValidJson: this.newCaseRequireJson()
       });
 
       this.selectedDataset.update((curr) =>
-        curr ? { ...curr, testCases: [...curr.testCases, created] } : curr
+        curr && curr.id === dataset.id ? { ...curr, testCases: [...curr.testCases, created] } : curr
       );
 
-      this.newCaseInput = '';
-      this.newCaseExpectedOutput = '';
-      this.newCaseExpectedContext = '';
-      this.newCaseRequireJson = true;
+      this.newCaseInput.set('');
+      this.newCaseExpectedOutput.set('');
+      this.newCaseExpectedContext.set('');
+      this.newCaseRequireJson.set(true);
       this.showNewCaseModal.set(false);
-    } catch {
-      this.errorBanner.set('Erro ao salvar cenário. Abra o Raio-X para ver detalhes.');
+    } catch (err) {
+      this.caseModalError.set(
+        extractApiErrorMessage(err, 'Erro ao salvar cenário. Abra o Raio-X para ver detalhes.')
+      );
     } finally {
       this.isSavingCase.set(false);
     }
@@ -190,7 +324,16 @@ export class App implements OnInit {
 
   async runEvaluation(): Promise<void> {
     const dataset = this.selectedDataset();
-    if (!dataset || dataset.testCases.length === 0) return;
+    if (!dataset || dataset.testCases.length === 0 || this.isRunningEval()) return;
+
+    const promptVersion = this.promptVersion().trim();
+    const systemPrompt = this.systemPrompt().trim();
+    if (!promptVersion || !systemPrompt) {
+      this.errorBanner.set('Preencha a Versão do Prompt e o System Prompt antes de rodar a avaliação.');
+      return;
+    }
+
+    const judgeModel = this.selectedJudgeModel().trim() || null;
 
     this.isRunningEval.set(true);
     this.errorBanner.set(null);
@@ -198,21 +341,33 @@ export class App implements OnInit {
     try {
       const run = await this.api.triggerEvalRun({
         datasetId: dataset.id,
-        modelName: this.selectedModel,
-        promptVersion: this.promptVersion.trim() || 'v1.0.0',
-        systemPrompt: this.systemPrompt
+        modelName: this.selectedModel(),
+        promptVersion,
+        systemPrompt,
+        judgeModel
       });
 
-      this.selectedRun.set(run);
-      this.expandedOutputIds.set(new Set());
-      const updatedRuns = await this.api.listRunsByDataset(dataset.id);
-      this.runs.set(updatedRuns);
-    } catch {
+      if (this.selectedDataset()?.id === dataset.id) {
+        this.selectedRun.set(run);
+        this.expandedOutputIds.set(new Set());
+        const updatedRuns = await this.api.listRunsByDataset(dataset.id);
+        if (this.selectedDataset()?.id === dataset.id) {
+          this.runs.set(updatedRuns);
+        }
+      }
+    } catch (err) {
       this.errorBanner.set(
-        'A execução falhou. Clique no botão "Raio-X" no topo direito para inspecionar o erro exato da API.'
+        extractApiErrorMessage(
+          err,
+          'A execução falhou. Clique no botão "Raio-X" no topo direito para inspecionar o erro exato da API.'
+        )
       );
-      const updatedRuns = await this.api.listRunsByDataset(dataset.id).catch(() => []);
-      this.runs.set(updatedRuns);
+      if (this.selectedDataset()?.id === dataset.id) {
+        const updatedRuns = await this.api.listRunsByDataset(dataset.id).catch(() => null);
+        if (updatedRuns && this.selectedDataset()?.id === dataset.id) {
+          this.runs.set(updatedRuns);
+        }
+      }
     } finally {
       this.isRunningEval.set(false);
     }
@@ -224,13 +379,22 @@ export class App implements OnInit {
   }
 
   private async loadRun(runId: string): Promise<void> {
+    const seq = ++this.runLoadSeq;
+    this.isLoadingRun.set(true);
     this.errorBanner.set(null);
+
     try {
       const detail = await this.api.getRunById(runId);
+      if (seq !== this.runLoadSeq) return;
       this.selectedRun.set(detail);
       this.expandedOutputIds.set(new Set());
-    } catch {
-      this.errorBanner.set('Erro ao carregar execução salva.');
+    } catch (err) {
+      if (seq !== this.runLoadSeq) return;
+      this.errorBanner.set(extractApiErrorMessage(err, 'Erro ao carregar execução salva.'));
+    } finally {
+      if (seq === this.runLoadSeq) {
+        this.isLoadingRun.set(false);
+      }
     }
   }
 
@@ -250,16 +414,28 @@ export class App implements OnInit {
     return this.expandedOutputIds().has(resultId);
   }
 
-  parseVerdicts(verdictsJson: string): EvalVerdict[] {
-    try {
-      const parsed = JSON.parse(verdictsJson);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+  formatPercent(rate: number): string {
+    return `${Math.round(rate * 100)}%`;
   }
 
-  prettyOutput(raw: string): string {
+  formatUsd(cost: number): string {
+    return `$${cost.toFixed(6)}`;
+  }
+
+  formatTimestamp(iso?: string | null): string {
+    if (!iso) return '—';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(date);
+  }
+
+  private formatPrettyOutput(raw: string): string {
+    if (!raw.trim()) return '(Resposta vazia)';
     try {
       return JSON.stringify(JSON.parse(raw), null, 2);
     } catch {
@@ -267,23 +443,19 @@ export class App implements OnInit {
     }
   }
 
-  previewAnswer(raw: string): string {
+  private buildPreviewAnswer(raw: string): string {
+    if (!raw.trim()) return '(Resposta vazia)';
     try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.answer === 'string') {
-        return parsed.answer;
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && 'answer' in parsed) {
+        const answer = (parsed as Record<string, unknown>)['answer'];
+        if (typeof answer === 'string' && answer.trim()) {
+          return answer;
+        }
       }
     } catch {
       // plain text fallback
     }
     return raw.length > 180 ? `${raw.slice(0, 180)}...` : raw;
-  }
-
-  formatPercent(rate: number): string {
-    return `${Math.round(rate * 100)}%`;
-  }
-
-  formatUsd(cost: number): string {
-    return `$${cost.toFixed(6)}`;
   }
 }
