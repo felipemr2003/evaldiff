@@ -118,6 +118,36 @@ public sealed class GeminiLlmClientTests
         Assert.Equal("Fake", resolvedFake.Value.ProviderName);
     }
 
+    [Fact]
+    public async Task CompleteAsync_IncludesResponseMimeType_OnlyWhenRequested()
+    {
+        var capturedBodies = new List<string>();
+        var stubHandler = new StubHttpMessageHandler(async req =>
+        {
+            capturedBodies.Add(await req.Content!.ReadAsStringAsync());
+            const string geminiJson = """
+                {
+                  "candidates": [
+                    { "content": { "role": "model", "parts": [{ "text": "{\"verdict\":\"PASS\",\"reason\":\"ok\"}" }] } }
+                  ],
+                  "usageMetadata": { "promptTokenCount": 10, "candidatesTokenCount": 5 }
+                }
+                """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(geminiJson, Encoding.UTF8, "application/json")
+            };
+        });
+
+        var client = CreateClient(stubHandler);
+
+        await client.CompleteAsync(new LlmRequest("gemini-2.5-flash", "sys", "hi"));
+        await client.CompleteAsync(new LlmRequest("gemini-2.5-flash", "sys", "hi", ResponseMimeType: "application/json"));
+
+        Assert.DoesNotContain("responseMimeType", capturedBodies[0]);
+        Assert.Contains("\"responseMimeType\":\"application/json\"", capturedBodies[1]);
+    }
+
     private static GeminiLlmClient CreateClient(HttpMessageHandler handler, GeminiOptions? options = null)
     {
         var httpClient = new HttpClient(handler);

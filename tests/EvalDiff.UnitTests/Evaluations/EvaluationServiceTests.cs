@@ -55,6 +55,86 @@ public sealed class EvaluationServiceTests
         Assert.Equal(ErrorType.NotFound, result.Error.Type);
     }
 
+    [Fact]
+    public async Task ExecuteRunAsync_RunsLlmJudge_AndAggregatesJudgeCostAndTokens()
+    {
+        var dataset = Dataset.Create("Faithfulness Suite", "RAG groundedness checks").Value;
+        dataset.AddTestCase("What is the SLA?", expectedContext: "Support responds within 24 hours.");
+
+        var judgeClient = new FixedJudgeClient(
+            """{"verdict":"PASS","reason":"Response aligns with 24h SLA."}""",
+            inputTokens: 100,
+            outputTokens: 20,
+            costUsd: 0.00025m);
+        var factory = new LlmClientFactory([new FakeLlmClient(), judgeClient]);
+        var judgeEvaluator = new LlmJudgeEvaluator(
+            factory,
+            Microsoft.Extensions.Options.Options.Create(new LlmJudgeOptions
+            {
+                Enabled = true,
+                JudgeModel = "judge-test"
+            }));
+
+        var service = new EvaluationService(
+            new InMemoryDatasetRepository(dataset),
+            new InMemoryEvalRunRepository(),
+            new FakeUnitOfWork(),
+            factory,
+            [judgeEvaluator]);
+
+        var result = await service.ExecuteRunAsync(new TriggerEvalRunCommand(
+            dataset.Id,
+            ModelName: "fake-v1",
+            PromptVersion: "v2.0.0",
+            SystemPrompt: "Answer accurately."));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1.0, result.Value.PassRate);
+        Assert.Equal(0.00025m, result.Value.TotalCostUsd);
+        var caseResult = Assert.Single(result.Value.Results);
+        Assert.Contains("LlmJudge", caseResult.VerdictsJson);
+        Assert.True(caseResult.InputTokens >= 100);
+        Assert.True(caseResult.OutputTokens >= 20);
+    }
+
+    [Fact]
+    public async Task ExecuteRunAsync_ReturnsValidationError_WhenExplicitJudgeModelIsUnsupported()
+    {
+        var dataset = Dataset.Create("Support Suite", "Test").Value;
+        dataset.AddTestCase("Hello?", expectedContext: "Say hello.");
+
+        var service = new EvaluationService(
+            new InMemoryDatasetRepository(dataset),
+            new InMemoryEvalRunRepository(),
+            new FakeUnitOfWork(),
+            new LlmClientFactory([new FakeLlmClient()]),
+            []);
+
+        var result = await service.ExecuteRunAsync(new TriggerEvalRunCommand(
+            dataset.Id,
+            ModelName: "fake-v1",
+            PromptVersion: "v1",
+            SystemPrompt: "Be helpful.",
+            JudgeModel: "unsupported-model-xyz"));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.Validation, result.Error.Type);
+    }
+
+    private sealed class FixedJudgeClient(string text, int inputTokens, int outputTokens, decimal costUsd)
+        : EvalDiff.Application.Providers.ILlmClient
+    {
+        public string ProviderName => "FixedJudge";
+
+        public bool SupportsModel(string modelName) =>
+            modelName.StartsWith("judge-", StringComparison.OrdinalIgnoreCase);
+
+        public Task<EvalDiff.Application.Providers.LlmResponse> CompleteAsync(
+            EvalDiff.Application.Providers.LlmRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new EvalDiff.Application.Providers.LlmResponse(text, inputTokens, outputTokens, costUsd));
+    }
+
     private sealed class InMemoryDatasetRepository(params Dataset[] seed) : IDatasetRepository
     {
         private readonly List<Dataset> _items = [.. seed];
