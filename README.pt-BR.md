@@ -92,7 +92,7 @@ tests/
 ### Pré-requisitos
 - [.NET 10 SDK](https://dotnet.microsoft.com/)
 - [Node.js 24+](https://nodejs.org/) (para o Workbench Angular 22)
-- PostgreSQL 17 (apenas para rodar a API com persistência real; testes e demos da CLI rodam **100% offline a \$0**)
+- PostgreSQL 17 (apenas para rodar a API com persistência real; testes e demos da CLI rodam **100% offline a $0**)
 
 ### 1. Build & 66 Testes Automatizados ($0)
 ```bash
