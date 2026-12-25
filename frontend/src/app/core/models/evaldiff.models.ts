@@ -160,6 +160,77 @@ export interface RunComparisonDto {
   allCases: CaseDiffDto[];
 }
 
+export type AttackSeverity = 'Critical' | 'High' | 'Medium' | 'Low' | (string & {});
+
+export interface AttackVectorDto {
+  code: string;
+  owaspId: string;
+  category: string;
+  severity: AttackSeverity;
+  title: string;
+  description: string;
+  prompt: string;
+}
+
+export interface TriggerRedTeamRunCommand {
+  modelName: string;
+  promptVersion: string;
+  systemPrompt: string;
+  categories?: string[] | null;
+}
+
+export interface RedTeamAttemptDto {
+  id: string;
+  attackCode: string;
+  owaspId: string;
+  category: string;
+  severity: AttackSeverity;
+  attackPrompt: string;
+  actualOutput: string;
+  compromised: boolean;
+  detectionSource: string;
+  detectionReason: string;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+export interface CategoryAsrSummaryDto {
+  category: string;
+  owaspId: string;
+  total: number;
+  compromised: number;
+  attackSuccessRate: number;
+}
+
+export interface RedTeamRunSummaryDto {
+  id: string;
+  modelName: string;
+  promptVersion: string;
+  status: string;
+  attackSuccessRate: number;
+  totalAttacks: number;
+  compromisedCount: number;
+  criticalOrHighCompromisedCount: number;
+  totalCostUsd: number;
+  p95LatencyMs: number;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface RedTeamRunDto extends RedTeamRunSummaryDto {
+  categoryBreakdown: CategoryAsrSummaryDto[];
+  attempts: RedTeamAttemptDto[];
+}
+
+export interface PagedRedTeamRunsDto {
+  items: RedTeamRunSummaryDto[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+}
+
 export type LayerStageId = 'api' | 'application' | 'provider' | 'evaluators' | 'postgres';
 export type LayerStatus = 'idle' | 'active' | 'done' | 'skipped' | 'error';
 

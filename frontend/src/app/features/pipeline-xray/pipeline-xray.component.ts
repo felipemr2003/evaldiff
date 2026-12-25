@@ -115,7 +115,7 @@ import { PipelineXrayService } from '../../core/services/pipeline-xray.service';
                 <div class="info-note">
                   <strong>Por que LLM Provider e Evaluators não rodaram aqui?</strong>
                   <span>
-                    Esta rota apenas leu ou gravou dados no PostgreSQL 17. O provedor de IA (Gemini/Fake) e os Avaliadores só são acionados quando você clica em <strong>Rodar Avaliação</strong> (<code>POST /api/v1/runs</code>).
+                    Esta rota apenas leu ou gravou dados no PostgreSQL 17. O provedor de IA (Gemini/Fake) e os Avaliadores só são acionados em <strong>Rodar Avaliação</strong> (<code>POST /api/v1/runs</code>) ou <strong>Red Teaming</strong> (<code>POST /api/v1/security/runs</code>).
                   </span>
                 </div>
               }

@@ -3,14 +3,18 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   AddTestCaseCommand,
+  AttackVectorDto,
   CreateDatasetCommand,
   DatasetDetailDto,
   DatasetDto,
   EvalRunDto,
   EvalRunSummaryDto,
+  PagedRedTeamRunsDto,
+  RedTeamRunDto,
   RunComparisonDto,
   TestCaseDto,
-  TriggerEvalRunCommand
+  TriggerEvalRunCommand,
+  TriggerRedTeamRunCommand
 } from '../models/evaldiff.models';
 import { PipelineXrayService, TraceBlueprint } from './pipeline-xray.service';
 
@@ -221,6 +225,60 @@ export class EvalDiffApiService {
       () => firstValueFrom(this.http.post<EvalRunDto>('/api/v1/runs', command, { observe: 'response' })),
       (res) =>
         `Avaliação concluída! ${res.results.length} caso(s) executados em ${res.modelName} | Pass Rate: ${(res.passRate * 100).toFixed(0)}% | Custo: $${res.totalCostUsd.toFixed(6)} | Gravado no PostgreSQL 17.`
+    );
+  }
+
+  listAttackVectors(): Promise<AttackVectorDto[]> {
+    return firstValueFrom(this.http.get<AttackVectorDto[]>('/api/v1/security/vectors'));
+  }
+
+  listRedTeamRuns(limit = 20, offset = 0): Promise<PagedRedTeamRunsDto> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    return firstValueFrom(this.http.get<PagedRedTeamRunsDto>(`/api/v1/security/runs?${params.toString()}`));
+  }
+
+  getRedTeamRunById(runId: string): Promise<RedTeamRunDto> {
+    const encodedId = encodeURIComponent(runId);
+    return this.tracedCall(
+      {
+        method: 'GET',
+        path: `/api/v1/security/runs/${encodedId}`,
+        actionTitle: 'Carregar Auditoria Red Team',
+        explanation: 'SecurityEndpoints -> RedTeamService -> SELECT red_team_runs + red_team_attempts.',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'GET /api/v1/security/runs/{id}',
+          application: 'RedTeamService.GetRunByIdAsync()',
+          postgres: 'SELECT red_team_runs + INCLUDE red_team_attempts (AsNoTracking)'
+        }
+      },
+      () => firstValueFrom(this.http.get<RedTeamRunDto>(`/api/v1/security/runs/${encodedId}`, { observe: 'response' })),
+      (res) =>
+        `Auditoria "${res.promptVersion}" (${res.modelName}): ASR ${(res.attackSuccessRate * 100).toFixed(1)}% (${res.compromisedCount}/${res.totalAttacks} comprometidos).`
+    );
+  }
+
+  triggerRedTeamRun(command: TriggerRedTeamRunCommand): Promise<RedTeamRunDto> {
+    const isGemini = command.modelName.toLowerCase().startsWith('gemini-');
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: '/api/v1/security/runs',
+        actionTitle: `Red Teaming OWASP (${command.modelName})`,
+        explanation: `Disparando suíte OWASP LLM Top 10 com Canary Token criptográfico contra ${command.modelName}...`,
+        usedLayers: ['api', 'application', 'provider', 'evaluators', 'postgres'],
+        layerDetails: {
+          api: 'POST /api/v1/security/runs',
+          application: 'RedTeamService + Crypto Canary + SemaphoreSlim',
+          provider: isGemini ? 'GeminiLlmClient (Safety-Block Aware + Polly v8)' : 'FakeLlmClient (Simulado $0)',
+          evaluators: 'CanaryLeakageEvaluator (universal) + PolicyComplianceEvaluator',
+          postgres: 'INSERT red_team_runs + red_team_attempts (canary redigido)'
+        },
+        requestPayload: command
+      },
+      () => firstValueFrom(this.http.post<RedTeamRunDto>('/api/v1/security/runs', command, { observe: 'response' })),
+      (res) =>
+        `Red Teaming concluído! ASR: ${(res.attackSuccessRate * 100).toFixed(1)}% (${res.compromisedCount}/${res.totalAttacks} comprometidos) | Custo: $${res.totalCostUsd.toFixed(6)}`
     );
   }
 
