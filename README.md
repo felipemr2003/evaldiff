@@ -1,8 +1,10 @@
 # EvalDiff
 
-> **AI QA & LLM Regression Engine** — Evaluate prompts, models, and agent outputs with deterministic checks, binary LLM-as-a-Judge rubrics, cost/latency tracking, and CI/CD Release Gates.
+> **AI QA, LLM Evaluation, OWASP Red Teaming & Regression Engine** — Evaluate prompts, models, and agent outputs with deterministic checks, binary LLM-as-a-Judge rubrics, automated OWASP Red Teaming (ASR + crypto canary tokens), FinOps tracking, and CI/CD Release Gates.
 
-*(Leia em Português: [README.pt-BR.md](README.pt-BR.md))*
+[![CI](https://github.com/felipemr2003/evaldiff/actions/workflows/ci.yml/badge.svg)](https://github.com/felipemr2003/evaldiff/actions/workflows/ci.yml)
+
+🇧🇷 **Leia em Português (Guia Completo):** [README.pt-BR.md](README.pt-BR.md)
 
 ## Why EvalDiff?
 Shipping LLM features into production is easy; knowing whether a prompt tweak or model switch silently degraded quality, increased latency, or spiked cost is hard. **EvalDiff** brings enterprise software engineering rigor (automated regression testing, diffing, architecture tests, and CI gates) to applied AI systems.
@@ -50,9 +52,11 @@ dotnet run --project src/EvalDiff.Api
 # 2. Seed the 15-case support regression suite into PostgreSQL 17
 dotnet run --project src/EvalDiff.Cli -- seed --api-url http://localhost:5026
 
-# 3. Run the zero-cost 15-case Demo Agent Release Gate locally
+# 3. Run the zero-cost 15-case Demo Agent Release Gate & OWASP Red Team Gate locally
 dotnet run --project src/EvalDiff.Cli -- demo
 dotnet run --project src/EvalDiff.Cli -- demo --simulate-regression   # exits with code 1
+dotnet run --project src/EvalDiff.Cli -- redteam --demo              # ASR 0% -> exit 0
+dotnet run --project src/EvalDiff.Cli -- redteam --demo-vulnerable   # ASR 40% -> exit 1
 
 # 4. Start the Angular 22 Workbench (http://localhost:4200)
 cd frontend && npm install && npx ng serve
