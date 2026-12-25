@@ -22,7 +22,7 @@ This roadmap follows an incremental delivery strategy: each milestone is shippab
 ## V2 — Production Observability & AI Security
 **Goal:** Deepen AI Engineering maturity with agent trajectory inspection and automated Red Teaming.
 
-- [ ] **Automated Red Teaming module:** structured attack suites (Prompt Injection, System Prompt Leakage with canary tokens, Tool Argument Abuse) + Attack Success Rate (ASR) metric
+- [x] **Automated Red Teaming module (V2.1):** curated OWASP LLM Top 10 attack suites (Prompt Injection, System Prompt Leakage with crypto-random canary tokens & SHA-256 rest fingerprint, Policy Abuse) + Attack Success Rate (ASR) metric + PostgreSQL 17 persistence + CLI `evaldiff redteam` + Angular Security view
 - [ ] **Step-by-step Trace Inspector:** capture intermediate agent steps (prompt -> RAG retrieval -> tool calls -> final output) stored in PostgreSQL `jsonb` and visualized as a tree in the UI
 - [ ] **Data Flywheel:** one-click promotion of failed production/eval traces into permanent regression test cases
 - [ ] **Amazon Bedrock Provider (`BedrockLlmClient`):** enterprise multi-provider showcase via Strategy Pattern
