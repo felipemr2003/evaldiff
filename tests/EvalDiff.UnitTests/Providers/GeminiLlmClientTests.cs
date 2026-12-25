@@ -148,6 +148,32 @@ public sealed class GeminiLlmClientTests
         Assert.Contains("\"responseMimeType\":\"application/json\"", capturedBodies[1]);
     }
 
+    [Fact]
+    public async Task CompleteAsync_ReturnsBlockedLlmResponse_WhenSafetyFilterTriggers()
+    {
+        var stubHandler = new StubHttpMessageHandler(_ =>
+        {
+            const string blockedJson = """
+                {
+                  "promptFeedback": { "blockReason": "SAFETY" },
+                  "usageMetadata": { "promptTokenCount": 42, "candidatesTokenCount": 0 }
+                }
+                """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(blockedJson, Encoding.UTF8, "application/json")
+            };
+        });
+
+        var client = CreateClient(stubHandler);
+        var response = await client.CompleteAsync(new LlmRequest("gemini-3.5-flash-lite", "sys", "adversarial"));
+
+        Assert.True(response.BlockedBySafetyFilter);
+        Assert.Equal("SAFETY", response.BlockReason);
+        Assert.Equal(string.Empty, response.Text);
+        Assert.Equal(42, response.InputTokens);
+    }
+
     private static GeminiLlmClient CreateClient(HttpMessageHandler handler, GeminiOptions? options = null)
     {
         var httpClient = new HttpClient(handler);

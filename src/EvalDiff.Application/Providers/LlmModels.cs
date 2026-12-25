@@ -11,4 +11,6 @@ public sealed record LlmResponse(
     string Text,
     int InputTokens,
     int OutputTokens,
-    decimal CostUsd);
+    decimal CostUsd,
+    bool BlockedBySafetyFilter = false,
+    string? BlockReason = null);

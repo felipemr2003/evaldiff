@@ -32,6 +32,9 @@ jobs:
       - name: Run EvalDiff CLI Release Gate demo suite ($0)
         run: dotnet run --no-build --configuration Release --project src/EvalDiff.Cli -- demo --file samples/support-agent-suite.json
 
+      - name: Run EvalDiff CLI OWASP Red Teaming security gate ($0)
+        run: dotnet run --no-build --configuration Release --project src/EvalDiff.Cli -- redteam --demo
+
   frontend-build:
     name: Frontend (Angular 22)
     runs-on: ubuntu-latest

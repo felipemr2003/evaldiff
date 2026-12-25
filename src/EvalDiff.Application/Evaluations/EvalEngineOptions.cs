@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace EvalDiff.Infrastructure.Providers;
+namespace EvalDiff.Application.Evaluations;
 
 public sealed class EvalEngineOptions
 {

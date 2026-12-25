@@ -12,10 +12,11 @@ import {
 import { EvalDiffApiService, extractApiErrorMessage } from './core/services/evaldiff-api.service';
 import { PipelineXrayService } from './core/services/pipeline-xray.service';
 import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.component';
+import { RedTeamComponent } from './features/red-team/red-team.component';
 import { RunCompareComponent } from './features/run-compare/run-compare.component';
 import { ModalDialogComponent } from './shared/modal-dialog.component';
 
-type ActiveView = 'evaluate' | 'compare' | 'cases' | 'history';
+type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'cases' | 'history';
 
 interface ResultViewModel {
   id: string;
@@ -40,7 +41,7 @@ const PASS_RATE_GATE = 0.9;
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, PipelineXrayComponent, RunCompareComponent, ModalDialogComponent],
+  imports: [FormsModule, PipelineXrayComponent, RunCompareComponent, RedTeamComponent, ModalDialogComponent],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })

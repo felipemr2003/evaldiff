@@ -5,6 +5,7 @@ using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Application.Evaluations.Evaluators;
 using EvalDiff.Application.Providers;
+using EvalDiff.Cli.Commands;
 using EvalDiff.Domain.Datasets;
 using EvalDiff.Domain.Evaluations;
 using EvalDiff.Infrastructure.Providers;
@@ -24,6 +25,7 @@ return command switch
     "demo" => await RunDemoAgentGateAsync(args[1..]),
     "compare" => await RunCompareOrGateAsync(args[1..], enforceGate: false),
     "gate" => await RunCompareOrGateAsync(args[1..], enforceGate: true),
+    "redteam" => await RedTeamCommand.ExecuteAsync(args[1..]),
     "--help" or "-h" or "help" => PrintUsage(),
     _ => PrintUnknownCommand(command)
 };
@@ -37,6 +39,8 @@ static int PrintUsage()
     AnsiConsole.MarkupLine("  evaldiff compare --api-url <url> --baseline <guid> --candidate <guid>");
     AnsiConsole.MarkupLine("  evaldiff gate    --api-url <url> --baseline <guid> --candidate <guid> [[--max-pass-rate-drop 0.05]] [[--max-regressions 0]] [[--max-p95-increase-pct 25]] [[--max-cost-increase-pct 20]]");
     AnsiConsole.MarkupLine("  evaldiff gate    --demo | --demo-regression   [grey](zero-cost local offline gate demonstration)[/]");
+    AnsiConsole.MarkupLine("  evaldiff redteam --model <name> [[--api-url http://localhost:5026]] [[--max-asr 0.0]]");
+    AnsiConsole.MarkupLine("  evaldiff redteam --demo | --demo-vulnerable   [grey](zero-cost OWASP Red Teaming demonstration)[/]");
     return 0;
 }
 

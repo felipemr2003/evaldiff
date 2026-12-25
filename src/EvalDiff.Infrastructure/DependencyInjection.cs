@@ -2,6 +2,7 @@ using EvalDiff.Application.Common.Abstractions;
 using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Application.Providers;
+using EvalDiff.Application.Security;
 using EvalDiff.Infrastructure.Dispatch;
 using EvalDiff.Infrastructure.Persistence;
 using EvalDiff.Infrastructure.Persistence.Repositories;
@@ -44,6 +45,7 @@ public static class DependencyInjection
 
         services.AddScoped<IDatasetRepository, DatasetRepository>();
         services.AddScoped<IEvalRunRepository, EvalRunRepository>();
+        services.AddScoped<IRedTeamRunRepository, RedTeamRunRepository>();
 
         var geminiTimeout = configuration.GetValue<int?>($"{GeminiOptions.SectionName}:AttemptTimeoutSeconds") ?? 30;
         services.AddHttpClient(GeminiOptions.HttpClientName)

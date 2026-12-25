@@ -501,7 +501,8 @@
     gap: 12px;
   }
   .sidebar-nav { flex-direction: row; flex-wrap: wrap; }
-  .nav-item { width: auto; flex: 1; justify-content: center; }
+  .nav-item { width: auto; flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+  .nav-text { flex: initial; }
   .sidebar-footer { margin-top: 0; padding-top: 8px; }
   .run-form-row { grid-template-columns: 1fr; }
   .content { padding: 16px 16px 40px; }

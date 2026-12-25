@@ -1,6 +1,7 @@
 using EvalDiff.Application.Common.Abstractions;
 using EvalDiff.Domain.Datasets;
 using EvalDiff.Domain.Evaluations;
+using EvalDiff.Domain.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace EvalDiff.Infrastructure.Persistence;
@@ -12,6 +13,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TestCase> TestCases => Set<TestCase>();
     public DbSet<EvalRun> EvalRuns => Set<EvalRun>();
     public DbSet<EvalCaseResult> EvalCaseResults => Set<EvalCaseResult>();
+    public DbSet<RedTeamRun> RedTeamRuns => Set<RedTeamRun>();
+    public DbSet<RedTeamAttempt> RedTeamAttempts => Set<RedTeamAttempt>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

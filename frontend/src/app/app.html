@@ -69,6 +69,17 @@
       <button
         type="button"
         class="nav-item"
+        [class.active]="activeView() === 'redteam'"
+        [attr.aria-current]="activeView() === 'redteam' ? 'page' : null"
+        (click)="activeView.set('redteam')"
+      >
+        <span class="nav-icon" aria-hidden="true">🛡</span>
+        <span class="nav-text">Segurança (Red Team)</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
         [class.active]="activeView() === 'cases'"
         [attr.aria-current]="activeView() === 'cases' ? 'page' : null"
         (click)="activeView.set('cases')"
@@ -115,6 +126,8 @@
           <h1>Avaliar Prompt / Modelo</h1>
         } @else if (activeView() === 'compare') {
           <h1>Comparador A/B &amp; Release Gate</h1>
+        } @else if (activeView() === 'redteam') {
+          <h1>Segurança &amp; Red Teaming (OWASP LLM Top 10)</h1>
         } @else if (activeView() === 'cases') {
           <h1>Cenários de Teste</h1>
         } @else {
@@ -171,6 +184,8 @@
             Tentar reconectar
           </button>
         </div>
+      } @else if (activeView() === 'redteam') {
+        <app-red-team (openXray)="xrayOpen.set(true)" />
       } @else if (selectedDataset(); as ds) {
         @if (isLoadingDataset()) {
           <div class="inline-loading" role="status" aria-live="polite">
