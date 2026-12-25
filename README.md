@@ -42,12 +42,22 @@ dotnet build EvalDiff.sln
 dotnet test EvalDiff.sln
 ```
 
-### Run the API & CLI
+### Run the API, Angular Workbench & Release Gate CLI
 ```bash
+# 1. Start the .NET 10 Minimal API (http://localhost:5026)
 dotnet run --project src/EvalDiff.Api
-dotnet run --project src/EvalDiff.Cli
+
+# 2. Seed the 15-case support regression suite into PostgreSQL 17
+dotnet run --project src/EvalDiff.Cli -- seed --api-url http://localhost:5026
+
+# 3. Run the zero-cost 15-case Demo Agent Release Gate locally
+dotnet run --project src/EvalDiff.Cli -- demo
+dotnet run --project src/EvalDiff.Cli -- demo --simulate-regression   # exits with code 1
+
+# 4. Start the Angular 22 Workbench (http://localhost:4200)
+cd frontend && npm install && npx ng serve
 ```
-Health check: `GET http://localhost:5000/health`
+Health check: `GET http://localhost:5026/health`
 
 ## Engineering Standards
 - **4-Layer Clean Architecture** verified automatically by `ArchitectureTests`

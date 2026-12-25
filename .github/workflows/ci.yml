@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  backend-and-release-gate:
+    name: Backend (.NET 10) & Release Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore EvalDiff.sln
+
+      - name: Build solution (Release)
+        run: dotnet build EvalDiff.sln --no-restore --configuration Release
+
+      - name: Run unit and architecture tests ($0)
+        run: dotnet test EvalDiff.sln --no-build --configuration Release --verbosity normal
+
+      - name: Run EvalDiff CLI Release Gate demo suite ($0)
+        run: dotnet run --no-build --configuration Release --project src/EvalDiff.Cli -- demo --file samples/support-agent-suite.json
+
+  frontend-build:
+    name: Frontend (Angular 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript strict typecheck
+        run: npx tsc -p tsconfig.app.json --noEmit
+
+      - name: Angular production build
+        run: npm run build

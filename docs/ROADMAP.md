@@ -10,12 +10,12 @@ This roadmap follows an incremental delivery strategy: each milestone is shippab
 - [x] 4-Layer Clean Architecture + Package-by-Feature solution (`EvalDiff.Domain`, `EvalDiff.Application`, `EvalDiff.Infrastructure`, `EvalDiff.Api` with Modular Minimal APIs, `EvalDiff.Cli`, `EvalDiff.UnitTests` + `ArchitectureTests`)
 - [x] Enterprise standards: Central Package Management (`Directory.Packages.props`), `.editorconfig`, `Result<T>`, `IUnitOfWork`, encapsulated Domain Entities, ProblemDetails (RFC 7807), CI workflow
 - [x] PostgreSQL 17 persistence with EF Core Fluent API (`IEntityTypeConfiguration<T>`) & Migrations
-- [ ] Real LLM Providers behind `ILlmClient` (Gemini + OpenAI) with `IOptions<T>` and Polly resilience
-- [ ] Hybrid Evaluators: deterministic (`ValidJsonEvaluator`, `ToolCallEvaluator`, latency/cost bounds) + calibrated binary `LlmJudgeEvaluator` (`PASS`/`FAIL` + rationale)
-- [ ] Controlled concurrent execution via `SemaphoreSlim` (`InMemoryRunDispatcher`)
-- [ ] `EvalDiff.Cli` (`evaldiff gate`) + GitHub Action blocking PRs on quality/cost/latency regression
-- [ ] Frontend (A/B diff table highlighting regressions + Accuracy/Latency/Cost charts)
-- [ ] `EvalDiff.DemoAgent` sample target for out-of-the-box demos and live regression PR proof
+- [x] Real LLM Providers behind `ILlmClient` (Gemini) with `IOptions<T>` and Polly resilience
+- [x] Hybrid Evaluators: deterministic (`ValidJsonEvaluator`, `ContainsExpectedEvaluator`) + calibrated binary `LlmJudgeEvaluator` (`PASS`/`FAIL` + structured JSON rationale)
+- [x] Controlled concurrent execution via `SemaphoreSlim` (`InMemoryRunDispatcher`)
+- [x] `EvalDiff.Cli` (`evaldiff gate`, `evaldiff compare`, `evaldiff seed`, `evaldiff demo`) + GitHub Actions CI workflow blocking PRs on quality/cost/latency regression
+- [x] Frontend (Angular 22 Workbench with Architecture X-Ray, `LlmJudge` UI, and A/B Diff view highlighting regressions & FinOps deltas)
+- [x] Demo Support Agent 15-case regression suite (`samples/support-agent-suite.json`) for 60-second zero-cost demos and live regression gate proof
 
 ---
 
