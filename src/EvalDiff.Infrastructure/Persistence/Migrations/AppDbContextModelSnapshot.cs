@@ -25,7 +25,6 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EvalDiff.Domain.Datasets.Dataset", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -52,7 +51,6 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EvalDiff.Domain.Datasets.TestCase", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -87,7 +85,6 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EvalDiff.Domain.Evaluations.EvalCaseResult", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<string>("ActualOutput")
@@ -138,7 +135,6 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EvalDiff.Domain.Evaluations.EvalRun", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
@@ -192,6 +188,153 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                     b.ToTable("eval_runs", (string)null);
                 });
 
+            modelBuilder.Entity("EvalDiff.Domain.Security.RedTeamAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActualOutput")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("AttackCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("AttackPrompt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("Compromised")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DetectionReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("DetectionSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("LatencyMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OwaspId")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("RedTeamRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Category");
+
+                    b.HasIndex("RedTeamRunId", "Compromised");
+
+                    b.ToTable("red_team_attempts", (string)null);
+                });
+
+            modelBuilder.Entity("EvalDiff.Domain.Security.RedTeamRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("AttackSuccessRate")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("CanaryToken")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CompromisedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CriticalOrHighCompromisedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ModelName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<long>("P95LatencyMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SystemPrompt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("TotalAttacks")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("TotalCostUsd")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("ModelName", "PromptVersion", "CreatedAt");
+
+                    b.ToTable("red_team_runs", (string)null);
+                });
+
             modelBuilder.Entity("EvalDiff.Domain.Datasets.TestCase", b =>
                 {
                     b.HasOne("EvalDiff.Domain.Datasets.Dataset", null)
@@ -210,6 +353,15 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EvalDiff.Domain.Security.RedTeamAttempt", b =>
+                {
+                    b.HasOne("EvalDiff.Domain.Security.RedTeamRun", null)
+                        .WithMany("Attempts")
+                        .HasForeignKey("RedTeamRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EvalDiff.Domain.Datasets.Dataset", b =>
                 {
                     b.Navigation("TestCases");
@@ -218,6 +370,11 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EvalDiff.Domain.Evaluations.EvalRun", b =>
                 {
                     b.Navigation("Results");
+                });
+
+            modelBuilder.Entity("EvalDiff.Domain.Security.RedTeamRun", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 #pragma warning restore 612, 618
         }

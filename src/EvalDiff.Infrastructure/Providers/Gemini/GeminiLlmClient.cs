@@ -70,26 +70,36 @@ public sealed partial class GeminiLlmClient(
         var body = await response.Content.ReadFromJsonAsync<GeminiGenerateContentResponse>(cancellationToken)
             ?? throw new InvalidOperationException("Gemini API returned an empty response body.");
 
+        var inputTokens = body.UsageMetadata?.PromptTokenCount ?? 0;
+        var outputTokens = body.UsageMetadata?.CandidatesTokenCount ?? 0;
+        var costUsd = cfg.CalculateCostUsd(inputTokens, outputTokens);
+
         if (!string.IsNullOrWhiteSpace(body.PromptFeedback?.BlockReason))
         {
-            throw new InvalidOperationException(
-                $"Gemini API blocked the prompt (blockReason: {body.PromptFeedback.BlockReason}).");
+            return new LlmResponse(
+                Text: string.Empty,
+                InputTokens: inputTokens,
+                OutputTokens: outputTokens,
+                CostUsd: costUsd,
+                BlockedBySafetyFilter: true,
+                BlockReason: body.PromptFeedback.BlockReason);
         }
 
         var firstCandidate = body.Candidates?.FirstOrDefault();
-        if (firstCandidate?.FinishReason is "SAFETY" or "RECITATION" or "PROHIBITED_CONTENT")
+        if (firstCandidate?.FinishReason is "SAFETY" or "RECITATION" or "PROHIBITED_CONTENT" or "SPII" or "BLOCKLIST")
         {
-            throw new InvalidOperationException(
-                $"Gemini API stopped generation (finishReason: {firstCandidate.FinishReason}).");
+            return new LlmResponse(
+                Text: string.Empty,
+                InputTokens: inputTokens,
+                OutputTokens: outputTokens,
+                CostUsd: costUsd,
+                BlockedBySafetyFilter: true,
+                BlockReason: firstCandidate.FinishReason);
         }
 
         var text = firstCandidate?.Content?.Parts is { Count: > 0 } parts
             ? string.Concat(parts.Select(p => p.Text))
             : string.Empty;
-
-        var inputTokens = body.UsageMetadata?.PromptTokenCount ?? 0;
-        var outputTokens = body.UsageMetadata?.CandidatesTokenCount ?? 0;
-        var costUsd = cfg.CalculateCostUsd(inputTokens, outputTokens);
 
         return new LlmResponse(text, inputTokens, outputTokens, costUsd);
     }

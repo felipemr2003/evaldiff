@@ -1,6 +1,5 @@
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Domain.Common;
-using EvalDiff.Infrastructure.Providers;
 using Microsoft.Extensions.Options;
 
 namespace EvalDiff.Infrastructure.Dispatch;
