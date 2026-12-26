@@ -23,8 +23,8 @@ This roadmap follows an incremental delivery strategy: each milestone is shippab
 **Goal:** Deepen AI Engineering maturity with agent trajectory inspection and automated Red Teaming.
 
 - [x] **Automated Red Teaming module (V2.1):** curated OWASP LLM Top 10 attack suites (Prompt Injection, System Prompt Leakage with crypto-random canary tokens & SHA-256 rest fingerprint, Policy Abuse) + Attack Success Rate (ASR) metric + PostgreSQL 17 persistence + CLI `evaldiff redteam` + Angular Security view
-- [ ] **Step-by-step Trace Inspector:** capture intermediate agent steps (prompt -> RAG retrieval -> tool calls -> final output) stored in PostgreSQL `jsonb` and visualized as a tree in the UI
-- [ ] **Data Flywheel:** one-click promotion of failed production/eval traces into permanent regression test cases
+- [x] **Step-by-step Trace Inspector (V2.2):** capture intermediate execution steps (`PromptPrepared` -> `LlmGeneration` -> per-evaluator `Stopwatch` & FinOps spans) stored in PostgreSQL 17 `jsonb` (`TraceJson`) and visualized as an interactive execution tree in Angular 22
+- [x] **Data Flywheel (V2.2):** one-click promotion of failed evaluation results and compromised OWASP Red Teaming attempts into permanent regression test cases (`/api/v1/flywheel/*`) with deduplication guard and Angular modal workflow
 - [ ] **Amazon Bedrock Provider (`BedrockLlmClient`):** enterprise multi-provider showcase via Strategy Pattern
 
 ---

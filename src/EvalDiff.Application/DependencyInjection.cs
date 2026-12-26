@@ -1,6 +1,7 @@
 using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Application.Evaluations.Evaluators;
+using EvalDiff.Application.Flywheel;
 using EvalDiff.Application.Security;
 using EvalDiff.Application.Security.Evaluators;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ public static class DependencyInjection
         services.AddScoped<IEvaluationService, EvaluationService>();
         services.AddScoped<IRunComparisonService, RunComparisonService>();
         services.AddScoped<IRedTeamService, RedTeamService>();
+        services.AddScoped<IFlywheelService, FlywheelService>();
 
         services.AddSingleton<IEvaluator, ValidJsonEvaluator>();
         services.AddSingleton<IEvaluator, ContainsExpectedEvaluator>();

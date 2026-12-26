@@ -276,6 +276,9 @@ public sealed class RedTeamServiceTests
         public Task<RedTeamRun?> GetByIdWithAttemptsAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult(Items.FirstOrDefault(r => r.Id == id));
 
+        public Task<RedTeamAttempt?> GetAttemptByIdAsync(Guid attemptId, CancellationToken ct = default) =>
+            Task.FromResult(Items.SelectMany(r => r.Attempts).FirstOrDefault(a => a.Id == attemptId));
+
         public Task<(IReadOnlyList<RedTeamRun> Items, int TotalCount)> ListPagedAsync(
             int limit,
             int offset,

@@ -11,6 +11,11 @@ public sealed class DatasetRepository(AppDbContext dbContext) : IDatasetReposito
             .Include(d => d.TestCases)
             .FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
 
+    public Task<TestCase?> GetTestCaseByIdAsync(Guid testCaseId, CancellationToken cancellationToken = default) =>
+        dbContext.TestCases
+            .AsNoTracking()
+            .FirstOrDefaultAsync(tc => tc.Id == testCaseId, cancellationToken);
+
     public async Task<IReadOnlyList<Dataset>> ListAsync(CancellationToken cancellationToken = default) =>
         await dbContext.Datasets
             .AsNoTracking()
