@@ -140,6 +140,8 @@ public sealed class EvaluationServiceTests
         private readonly List<Dataset> _items = [.. seed];
         public Task<Dataset?> GetByIdWithCasesAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult(_items.FirstOrDefault(d => d.Id == id));
+        public Task<TestCase?> GetTestCaseByIdAsync(Guid testCaseId, CancellationToken ct = default) =>
+            Task.FromResult(_items.SelectMany(d => d.TestCases).FirstOrDefault(tc => tc.Id == testCaseId));
         public Task<IReadOnlyList<Dataset>> ListAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Dataset>>(_items);
         public Task AddAsync(Dataset dataset, CancellationToken ct = default)
@@ -154,6 +156,8 @@ public sealed class EvaluationServiceTests
         public List<EvalRun> Items { get; } = [];
         public Task<EvalRun?> GetByIdWithResultsAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult(Items.FirstOrDefault(r => r.Id == id));
+        public Task<EvalCaseResult?> GetCaseResultByIdAsync(Guid caseResultId, CancellationToken ct = default) =>
+            Task.FromResult(Items.SelectMany(r => r.Results).FirstOrDefault(c => c.Id == caseResultId));
         public Task<IReadOnlyList<EvalRun>> ListByDatasetAsync(Guid datasetId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<EvalRun>>(Items.Where(r => r.DatasetId == datasetId).ToList());
         public Task AddAsync(EvalRun evalRun, CancellationToken ct = default)
