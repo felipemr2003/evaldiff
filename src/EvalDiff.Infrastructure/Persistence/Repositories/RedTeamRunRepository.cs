@@ -15,6 +15,11 @@ public sealed class RedTeamRunRepository(AppDbContext dbContext) : IRedTeamRunRe
             .Include(r => r.Attempts)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
 
+    public Task<RedTeamAttempt?> GetAttemptByIdAsync(Guid attemptId, CancellationToken cancellationToken = default) =>
+        dbContext.RedTeamAttempts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == attemptId, cancellationToken);
+
     public async Task<(IReadOnlyList<RedTeamRun> Items, int TotalCount)> ListPagedAsync(
         int limit,
         int offset,

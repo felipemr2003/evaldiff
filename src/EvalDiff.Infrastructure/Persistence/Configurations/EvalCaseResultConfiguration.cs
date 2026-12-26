@@ -22,6 +22,11 @@ public sealed class EvalCaseResultConfiguration : IEntityTypeConfiguration<EvalC
             .HasColumnType("jsonb")
             .IsRequired();
 
+        builder.Property(r => r.TraceJson)
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'[]'::jsonb")
+            .IsRequired();
+
         builder.HasIndex(r => r.EvalRunId);
         builder.HasIndex(r => r.TestCaseId);
     }

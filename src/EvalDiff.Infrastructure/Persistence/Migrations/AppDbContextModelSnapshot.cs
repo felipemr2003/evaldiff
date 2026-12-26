@@ -116,6 +116,12 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TestCaseId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("TraceJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 

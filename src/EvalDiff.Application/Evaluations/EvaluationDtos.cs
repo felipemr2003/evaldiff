@@ -18,6 +18,18 @@ public sealed record TriggerEvalRunCommand(
     string SystemPrompt,
     string? JudgeModel = null);
 
+public sealed record EvalTraceStep(
+    int StepOrder,
+    string StepType,
+    string Name,
+    string Status,
+    long DurationMs,
+    string InputSummary,
+    string OutputSummary,
+    int InputTokens = 0,
+    int OutputTokens = 0,
+    decimal CostUsd = 0m);
+
 public sealed record EvalCaseResultDto(
     Guid Id,
     Guid TestCaseId,
@@ -27,7 +39,8 @@ public sealed record EvalCaseResultDto(
     int InputTokens,
     int OutputTokens,
     decimal CostUsd,
-    string VerdictsJson);
+    string VerdictsJson,
+    string TraceJson = "[]");
 
 public sealed record EvalRunSummaryDto(
     Guid Id,

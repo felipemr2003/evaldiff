@@ -43,11 +43,29 @@ public sealed class TestCase : BaseEntity
             return Result.Failure<TestCase>(Error.Validation("TestCase.EmptyInput", "TestCase input is required."));
         }
 
+        var trimmedInput = input.Trim();
+        if (trimmedInput.Length > 16_000)
+        {
+            return Result.Failure<TestCase>(Error.Validation("TestCase.InputTooLong", "TestCase input must not exceed 16,000 characters."));
+        }
+
+        var trimmedExpectedOutput = string.IsNullOrWhiteSpace(expectedOutput) ? null : expectedOutput.Trim();
+        if (trimmedExpectedOutput?.Length > 8_000)
+        {
+            return Result.Failure<TestCase>(Error.Validation("TestCase.ExpectedOutputTooLong", "ExpectedOutput must not exceed 8,000 characters."));
+        }
+
+        var trimmedExpectedContext = string.IsNullOrWhiteSpace(expectedContext) ? null : expectedContext.Trim();
+        if (trimmedExpectedContext?.Length > 16_000)
+        {
+            return Result.Failure<TestCase>(Error.Validation("TestCase.ExpectedContextTooLong", "ExpectedContext must not exceed 16,000 characters."));
+        }
+
         return Result.Success(new TestCase(
             datasetId,
-            input.Trim(),
-            expectedOutput?.Trim(),
-            expectedContext?.Trim(),
+            trimmedInput,
+            trimmedExpectedOutput,
+            trimmedExpectedContext,
             requireValidJson));
     }
 }

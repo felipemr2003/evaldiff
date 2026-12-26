@@ -15,7 +15,8 @@ public sealed class EvalCaseResult : BaseEntity
         int inputTokens,
         int outputTokens,
         decimal costUsd,
-        string verdictsJson)
+        string verdictsJson,
+        string traceJson = "[]")
     {
         EvalRunId = evalRunId;
         TestCaseId = testCaseId;
@@ -26,6 +27,7 @@ public sealed class EvalCaseResult : BaseEntity
         OutputTokens = outputTokens;
         CostUsd = costUsd;
         VerdictsJson = verdictsJson;
+        TraceJson = string.IsNullOrWhiteSpace(traceJson) ? "[]" : traceJson;
     }
 
     public Guid EvalRunId { get; private set; }
@@ -37,4 +39,5 @@ public sealed class EvalCaseResult : BaseEntity
     public int OutputTokens { get; private set; }
     public decimal CostUsd { get; private set; }
     public string VerdictsJson { get; private set; } = "[]";
+    public string TraceJson { get; private set; } = "[]";
 }

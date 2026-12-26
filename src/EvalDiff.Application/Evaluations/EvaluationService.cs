@@ -75,21 +75,61 @@ public sealed class EvaluationService(
                 await semaphore.WaitAsync(runCts.Token);
                 try
                 {
+                    var traceSteps = new List<EvalTraceStep>();
+                    var stepOrder = 1;
+
+                    traceSteps.Add(new EvalTraceStep(
+                        StepOrder: stepOrder++,
+                        StepType: "PromptPrepared",
+                        Name: "System + User Prompt Assembly",
+                        Status: "Succeeded",
+                        DurationMs: 0,
+                        InputSummary: Summarize(testCase.Input, 200),
+                        OutputSummary: BuildPromptPrepSummary(run.SystemPrompt, testCase)));
+
                     var sw = Stopwatch.StartNew();
                     var response = await llmClient.CompleteAsync(
-                        new LlmRequest(modelName, command.SystemPrompt, testCase.Input),
+                        new LlmRequest(modelName, run.SystemPrompt, testCase.Input),
                         runCts.Token);
                     sw.Stop();
+
+                    traceSteps.Add(new EvalTraceStep(
+                        StepOrder: stepOrder++,
+                        StepType: "LlmGeneration",
+                        Name: $"{llmClient.ProviderName}:{modelName}",
+                        Status: response.BlockedBySafetyFilter ? "Blocked" : "Succeeded",
+                        DurationMs: sw.ElapsedMilliseconds,
+                        InputSummary: Summarize(testCase.Input, 180),
+                        OutputSummary: response.BlockedBySafetyFilter
+                            ? $"Blocked by safety filter ({response.BlockReason ?? "SAFETY"})"
+                            : Summarize(response.Text, 240),
+                        InputTokens: response.InputTokens,
+                        OutputTokens: response.OutputTokens,
+                        CostUsd: response.CostUsd));
 
                     var verdicts = new List<EvalVerdict>();
                     foreach (var evaluator in _evaluators.Where(e => e.CanEvaluate(testCase)))
                     {
+                        var evalSw = Stopwatch.StartNew();
                         var verdict = await evaluator.EvaluateAsync(
                             testCase,
                             response.Text,
                             evaluationContext,
                             runCts.Token);
+                        evalSw.Stop();
+
                         verdicts.Add(verdict);
+                        traceSteps.Add(new EvalTraceStep(
+                            StepOrder: stepOrder++,
+                            StepType: "Evaluator",
+                            Name: verdict.EvaluatorName,
+                            Status: verdict.Passed ? "Succeeded" : "Failed",
+                            DurationMs: evalSw.ElapsedMilliseconds,
+                            InputSummary: ResolveEvaluatorTraceInput(evaluator.Name, testCase),
+                            OutputSummary: Summarize(verdict.Reason, 240),
+                            InputTokens: verdict.InputTokens,
+                            OutputTokens: verdict.OutputTokens,
+                            CostUsd: verdict.CostUsd));
                     }
 
                     var passed = verdicts.Count == 0 || verdicts.All(v => v.Passed);
@@ -106,7 +146,8 @@ public sealed class EvaluationService(
                         totalInputTokens,
                         totalOutputTokens,
                         totalCostUsd,
-                        JsonSerializer.Serialize(verdicts));
+                        JsonSerializer.Serialize(verdicts),
+                        JsonSerializer.Serialize(traceSteps));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -193,5 +234,31 @@ public sealed class EvaluationService(
                 r.InputTokens,
                 r.OutputTokens,
                 r.CostUsd,
-                r.VerdictsJson)).ToList());
+                r.VerdictsJson,
+                r.TraceJson)).ToList());
+
+    private static string ResolveEvaluatorTraceInput(string evaluatorName, EvalDiff.Domain.Datasets.TestCase testCase) =>
+        evaluatorName switch
+        {
+            "LlmJudge" => Summarize(testCase.ExpectedContext ?? string.Empty, 180),
+            "ContainsExpected" => Summarize(testCase.ExpectedOutput ?? string.Empty, 120),
+            "ValidJson" => "RequireValidJson = true",
+            _ => Summarize(testCase.ExpectedOutput ?? testCase.ExpectedContext ?? evaluatorName, 120)
+        };
+
+    private static string BuildPromptPrepSummary(string? systemPrompt, EvalDiff.Domain.Datasets.TestCase testCase)
+    {
+        var flags = new List<string> { $"SystemPrompt ({systemPrompt?.Length ?? 0} chars)" };
+        if (testCase.RequireValidJson) flags.Add("ValidJson");
+        if (!string.IsNullOrWhiteSpace(testCase.ExpectedOutput)) flags.Add("ExpectedOutput");
+        if (!string.IsNullOrWhiteSpace(testCase.ExpectedContext)) flags.Add("ExpectedContext/LlmJudge");
+        return string.Join(" · ", flags);
+    }
+
+    private static string Summarize(string? value, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLen ? trimmed : $"{trimmed[..maxLen]}...";
+    }
 }
