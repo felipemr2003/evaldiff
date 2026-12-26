@@ -41,6 +41,71 @@ export interface EvalCaseResultDto {
   outputTokens: number;
   costUsd: number;
   verdictsJson: string;
+  traceJson?: string | null;
+}
+
+export interface EvalTraceStep {
+  stepOrder: number;
+  stepType: string;
+  name: string;
+  status: string;
+  durationMs: number;
+  inputSummary: string;
+  outputSummary: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+function toNonNegativeFinite(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function toDisplayText(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') {
+    return value.trim() ? value : fallback;
+  }
+  if (value === null || value === undefined) {
+    return fallback;
+  }
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return fallback;
+    }
+  }
+  return String(value);
+}
+
+export function parseTraceSteps(traceJson?: string | null): EvalTraceStep[] {
+  if (!traceJson || !traceJson.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(traceJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object' && !Array.isArray(item))
+      .map((item, idx) => {
+        const rawOrder = item['StepOrder'] ?? item['stepOrder'];
+        const parsedOrder = typeof rawOrder === 'number' ? rawOrder : Number(rawOrder);
+        return {
+          stepOrder: Number.isFinite(parsedOrder) && parsedOrder > 0 ? Math.floor(parsedOrder) : idx + 1,
+          stepType: toDisplayText(item['StepType'] ?? item['stepType'], 'Step'),
+          name: toDisplayText(item['Name'] ?? item['name'], 'Step'),
+          status: toDisplayText(item['Status'] ?? item['status'], 'Unknown'),
+          durationMs: toNonNegativeFinite(item['DurationMs'] ?? item['durationMs']),
+          inputSummary: toDisplayText(item['InputSummary'] ?? item['inputSummary']),
+          outputSummary: toDisplayText(item['OutputSummary'] ?? item['outputSummary']),
+          inputTokens: toNonNegativeFinite(item['InputTokens'] ?? item['inputTokens']),
+          outputTokens: toNonNegativeFinite(item['OutputTokens'] ?? item['outputTokens']),
+          costUsd: toNonNegativeFinite(item['CostUsd'] ?? item['costUsd'])
+        };
+      })
+      .sort((a, b) => a.stepOrder - b.stepOrder);
+  } catch {
+    return [];
+  }
 }
 
 export interface EvalRunDto extends EvalRunSummaryDto {
@@ -229,6 +294,34 @@ export interface PagedRedTeamRunsDto {
   totalCount: number;
   limit: number;
   offset: number;
+}
+
+export interface PromoteEvalResultCommand {
+  evalCaseResultId: string;
+  targetDatasetId: string;
+  inputOverride?: string | null;
+  expectedOutput?: string | null;
+  expectedContext?: string | null;
+  requireValidJson: boolean;
+}
+
+export interface PromoteRedTeamAttemptCommand {
+  redTeamAttemptId: string;
+  targetDatasetId: string;
+  expectedOutput?: string | null;
+  expectedContext?: string | null;
+  requireValidJson: boolean;
+}
+
+export interface FlywheelPromotionDto {
+  testCaseId: string;
+  targetDatasetId: string;
+  sourceType: string;
+  sourceId: string;
+  input: string;
+  expectedOutput?: string | null;
+  expectedContext?: string | null;
+  requireValidJson: boolean;
 }
 
 export type LayerStageId = 'api' | 'application' | 'provider' | 'evaluators' | 'postgres';

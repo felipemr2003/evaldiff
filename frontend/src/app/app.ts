@@ -5,9 +5,11 @@ import {
   DatasetDto,
   EvalRunDto,
   EvalRunSummaryDto,
+  EvalTraceStep,
   NormalizedEvalVerdict,
   TestCaseDto,
-  parseNormalizedVerdicts
+  parseNormalizedVerdicts,
+  parseTraceSteps
 } from './core/models/evaldiff.models';
 import { EvalDiffApiService, extractApiErrorMessage } from './core/services/evaldiff-api.service';
 import { PipelineXrayService } from './core/services/pipeline-xray.service';
@@ -15,6 +17,7 @@ import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.co
 import { RedTeamComponent } from './features/red-team/red-team.component';
 import { RunCompareComponent } from './features/run-compare/run-compare.component';
 import { ModalDialogComponent } from './shared/modal-dialog.component';
+import { TraceTreeComponent } from './shared/trace-tree.component';
 
 type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'cases' | 'history';
 
@@ -22,7 +25,10 @@ interface ResultViewModel {
   id: string;
   testCaseId: string;
   question: string;
+  sourceInput: string | null;
+  expectedOutput: string | null;
   expectedContext: string | null;
+  requireValidJson: boolean;
   passed: boolean;
   latencyMs: number;
   inputTokens: number;
@@ -33,6 +39,7 @@ interface ResultViewModel {
   prettyOutput: string;
   verdicts: NormalizedEvalVerdict[];
   judgeVerdicts: NormalizedEvalVerdict[];
+  traceSteps: EvalTraceStep[];
 }
 
 const PASS_RATE_GATE = 0.9;
@@ -41,7 +48,7 @@ const PASS_RATE_GATE = 0.9;
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, PipelineXrayComponent, RunCompareComponent, RedTeamComponent, ModalDialogComponent],
+  imports: [FormsModule, PipelineXrayComponent, RunCompareComponent, RedTeamComponent, ModalDialogComponent, TraceTreeComponent],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -70,11 +77,23 @@ export class App implements OnInit {
   readonly isRunningEval = signal(false);
 
   readonly errorBanner = signal<string | null>(null);
+  readonly successBanner = signal<string | null>(null);
   readonly datasetModalError = signal<string | null>(null);
   readonly caseModalError = signal<string | null>(null);
 
   readonly showNewDatasetModal = signal(false);
   readonly showNewCaseModal = signal(false);
+  readonly showFlywheelModal = signal(false);
+  readonly isPromotingFlywheel = signal(false);
+  readonly flywheelModalError = signal<string | null>(null);
+  readonly flywheelSourceResultId = signal<string | null>(null);
+  readonly flywheelSourcePreview = signal<string>('');
+  readonly flywheelTargetDatasetId = signal('');
+  readonly flywheelInput = signal('');
+  readonly flywheelExpectedOutput = signal('');
+  readonly flywheelExpectedContext = signal('');
+  readonly flywheelRequireJson = signal(true);
+  readonly promotedResultIds = signal<Set<string>>(new Set());
   readonly expandedOutputIds = signal<Set<string>>(new Set());
 
   // New Dataset form (signals for OnPush)
@@ -146,7 +165,10 @@ export class App implements OnInit {
         id: res.id,
         testCaseId: res.testCaseId,
         question: tc?.input ?? `Cenário #${idx + 1}`,
+        sourceInput: tc?.input ?? null,
+        expectedOutput: tc?.expectedOutput?.trim() || null,
         expectedContext: tc?.expectedContext?.trim() || null,
+        requireValidJson: tc?.requireValidJson ?? true,
         passed: res.passed,
         latencyMs: res.latencyMs,
         inputTokens: res.inputTokens,
@@ -156,7 +178,8 @@ export class App implements OnInit {
         previewAnswer: this.buildPreviewAnswer(res.actualOutput),
         prettyOutput: this.formatPrettyOutput(res.actualOutput),
         verdicts,
-        judgeVerdicts: verdicts.filter((v) => v.isLlmJudge)
+        judgeVerdicts: verdicts.filter((v) => v.isLlmJudge),
+        traceSteps: parseTraceSteps(res.traceJson)
       };
     });
   });
@@ -260,6 +283,87 @@ export class App implements OnInit {
     this.newCaseExpectedOutput.set('');
     this.newCaseExpectedContext.set('');
     this.newCaseRequireJson.set(true);
+  }
+
+  openFlywheelPromoteModal(res: ResultViewModel): void {
+    const activeDsId = this.selectedDataset()?.id ?? this.datasets()[0]?.id ?? '';
+    this.flywheelSourceResultId.set(res.id);
+    this.flywheelSourcePreview.set(res.previewAnswer);
+    this.flywheelTargetDatasetId.set(activeDsId);
+    this.flywheelInput.set(res.sourceInput ?? '');
+    this.flywheelExpectedOutput.set(res.expectedOutput ?? '');
+    this.flywheelExpectedContext.set(res.expectedContext ?? '');
+    this.flywheelRequireJson.set(res.requireValidJson);
+    this.flywheelModalError.set(null);
+    this.showFlywheelModal.set(true);
+  }
+
+  closeFlywheelModal(): void {
+    if (this.isPromotingFlywheel()) return;
+    this.showFlywheelModal.set(false);
+    this.flywheelModalError.set(null);
+    this.flywheelSourceResultId.set(null);
+    this.flywheelSourcePreview.set('');
+  }
+
+  async promoteEvalToFlywheel(): Promise<void> {
+    const resultId = this.flywheelSourceResultId();
+    const targetDatasetId = this.flywheelTargetDatasetId();
+    if (!resultId || !targetDatasetId || this.isPromotingFlywheel()) return;
+
+    this.isPromotingFlywheel.set(true);
+    this.flywheelModalError.set(null);
+
+    try {
+      const promoted = await this.api.promoteEvalResult({
+        evalCaseResultId: resultId,
+        targetDatasetId,
+        inputOverride: this.flywheelInput().trim() || null,
+        expectedOutput: this.flywheelExpectedOutput().trim() || null,
+        expectedContext: this.flywheelExpectedContext().trim() || null,
+        requireValidJson: this.flywheelRequireJson()
+      });
+
+      this.promotedResultIds.update((curr) => new Set(curr).add(resultId));
+      this.showFlywheelModal.set(false);
+      this.flywheelSourceResultId.set(null);
+      this.flywheelSourcePreview.set('');
+      const targetName = this.datasets().find((d) => d.id === promoted.targetDatasetId)?.name ?? 'dataset';
+      this.successBanner.set(`Data Flywheel: falha promovida para cenário permanente em "${targetName}".`);
+
+      if (this.selectedDataset()?.id === promoted.targetDatasetId) {
+        await this.refreshActiveDatasetOnly(promoted.targetDatasetId);
+      }
+    } catch (err) {
+      this.flywheelModalError.set(
+        extractApiErrorMessage(err, 'Erro ao promover falha pelo Data Flywheel.')
+      );
+    } finally {
+      this.isPromotingFlywheel.set(false);
+    }
+  }
+
+  isResultPromoted(resultId: string): boolean {
+    return this.promotedResultIds().has(resultId);
+  }
+
+  async onRedTeamPromoted(targetDatasetId: string): Promise<void> {
+    const targetName = this.datasets().find((d) => d.id === targetDatasetId)?.name ?? 'dataset';
+    this.successBanner.set(`Data Flywheel: ataque OWASP promovido para cenário de regressão em "${targetName}".`);
+    if (this.selectedDataset()?.id === targetDatasetId) {
+      await this.refreshActiveDatasetOnly(targetDatasetId);
+    }
+  }
+
+  private async refreshActiveDatasetOnly(datasetId: string): Promise<void> {
+    try {
+      const detail = await this.api.getDatasetByIdSilent(datasetId);
+      if (this.selectedDataset()?.id === datasetId) {
+        this.selectedDataset.set(detail);
+      }
+    } catch {
+      // Non-blocking refresh
+    }
   }
 
   async createDataset(): Promise<void> {

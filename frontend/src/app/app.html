@@ -169,6 +169,13 @@
         </div>
       }
 
+      @if (successBanner()) {
+        <div class="alert-success" role="status" aria-live="polite">
+          <span>{{ successBanner() }}</span>
+          <button type="button" aria-label="Dispensar aviso" (click)="successBanner.set(null)">×</button>
+        </div>
+      }
+
       @if (isLoadingInitial()) {
         <div class="empty-card loading-state" role="status" aria-live="polite">
           <span class="spinner dark" aria-hidden="true"></span>
@@ -185,7 +192,11 @@
           </button>
         </div>
       } @else if (activeView() === 'redteam') {
-        <app-red-team (openXray)="xrayOpen.set(true)" />
+        <app-red-team
+          [datasets]="datasets()"
+          (openXray)="xrayOpen.set(true)"
+          (promoted)="onRedTeamPromoted($event)"
+        />
       } @else if (selectedDataset(); as ds) {
         @if (isLoadingDataset()) {
           <div class="inline-loading" role="status" aria-live="polite">
@@ -367,19 +378,43 @@
                         }
                       </div>
 
-                      <button
-                        type="button"
-                        class="link-btn-muted"
-                        [attr.aria-expanded]="isOutputExpanded(res.id)"
-                        [attr.aria-controls]="'details-' + res.id"
-                        (click)="toggleOutput(res.id)"
-                      >
-                        {{ isOutputExpanded(res.id) ? 'Ocultar detalhes' : 'Ver JSON, contexto & motivos' }}
-                      </button>
+                      <div class="result-footer-actions">
+                        @if (!res.passed && datasets().length > 0) {
+                          @if (isResultPromoted(res.id)) {
+                            <span class="pill pass">✓ Promovido</span>
+                          } @else {
+                            <button
+                              type="button"
+                              class="link-btn-flywheel"
+                              [attr.aria-label]="'Promover ' + res.question + ' para regressão'"
+                              (click)="openFlywheelPromoteModal(res)"
+                            >
+                              <span aria-hidden="true">♻</span> Promover p/ Regressão
+                            </button>
+                          }
+                        }
+                        <button
+                          type="button"
+                          class="link-btn-muted"
+                          [attr.aria-expanded]="isOutputExpanded(res.id)"
+                          [attr.aria-controls]="'details-' + res.id"
+                          (click)="toggleOutput(res.id)"
+                        >
+                          @if (isOutputExpanded(res.id)) {
+                            {{ res.traceSteps.length > 0 ? 'Ocultar trace & detalhes' : 'Ocultar detalhes' }}
+                          } @else {
+                            {{ res.traceSteps.length > 0 ? 'Ver Trace, JSON & motivos' : 'Ver JSON, contexto & motivos' }}
+                          }
+                        </button>
+                      </div>
                     </div>
 
                     @if (isOutputExpanded(res.id)) {
                       <div class="result-expanded" [id]="'details-' + res.id">
+                        @if (res.traceSteps.length > 0) {
+                          <app-trace-tree [steps]="res.traceSteps" />
+                        }
+
                         @if (res.expectedContext) {
                           <div class="exp-context">
                             <div class="exp-context-title">Contexto Esperado (Ground Truth para LlmJudge)</div>
@@ -661,6 +696,88 @@
       </button>
       <button type="submit" class="btn-primary" [disabled]="isSavingCase() || !newCaseInput().trim()">
         {{ isSavingCase() ? 'Salvando...' : 'Salvar Cenário' }}
+      </button>
+    </div>
+  </form>
+</app-modal-dialog>
+
+<!-- Accessible Modal: Data Flywheel Promotion -->
+<app-modal-dialog
+  [open]="showFlywheelModal()"
+  title="Data Flywheel — Promover para Regressão"
+  titleId="modal-flywheel-title"
+  [busy]="isPromotingFlywheel()"
+  (closeRequested)="closeFlywheelModal()"
+>
+  <form class="modal-form" (ngSubmit)="promoteEvalToFlywheel()">
+    @if (flywheelModalError()) {
+      <div class="alert-error" role="alert">
+        <span>{{ flywheelModalError() }}</span>
+      </div>
+    }
+    @if (flywheelSourcePreview()) {
+      <div class="flywheel-preview">
+        <strong>Saída falha observada:</strong>
+        <span>{{ flywheelSourcePreview() }}</span>
+      </div>
+    }
+    <label class="field">
+      <span>Dataset de Destino</span>
+      <select
+        name="fwTargetDs"
+        [ngModel]="flywheelTargetDatasetId()"
+        (ngModelChange)="flywheelTargetDatasetId.set($event)"
+        required
+      >
+        @for (dsItem of datasets(); track dsItem.id) {
+          <option [value]="dsItem.id">{{ dsItem.name }}</option>
+        }
+      </select>
+      <span class="field-help">Dica: escolha um dataset de regressão dedicado ou ajuste o Input caso o cenário já exista no dataset atual.</span>
+    </label>
+    <label class="field">
+      <span>Input do Cenário de Regressão</span>
+      <textarea
+        name="fwInput"
+        rows="2"
+        [ngModel]="flywheelInput()"
+        (ngModelChange)="flywheelInput.set($event)"
+        required
+      ></textarea>
+    </label>
+    <label class="field">
+      <span>Expected Context (Ground Truth para LlmJudge)</span>
+      <textarea
+        name="fwContext"
+        rows="2"
+        [ngModel]="flywheelExpectedContext()"
+        (ngModelChange)="flywheelExpectedContext.set($event)"
+      ></textarea>
+    </label>
+    <label class="field">
+      <span>Expected Output literal (opcional)</span>
+      <input
+        type="text"
+        name="fwExpectedOut"
+        [ngModel]="flywheelExpectedOutput()"
+        (ngModelChange)="flywheelExpectedOutput.set($event)"
+      />
+    </label>
+    <label class="checkbox-field">
+      <input
+        type="checkbox"
+        name="fwJson"
+        [ngModel]="flywheelRequireJson()"
+        (ngModelChange)="flywheelRequireJson.set($event)"
+      />
+      <span>Exigir resposta em JSON válido</span>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn-ghost" [disabled]="isPromotingFlywheel()" (click)="closeFlywheelModal()">
+        Cancelar
+      </button>
+      <button type="submit" class="btn-primary" [disabled]="isPromotingFlywheel() || !flywheelTargetDatasetId() || !flywheelInput().trim()">
+        {{ isPromotingFlywheel() ? 'Promovendo...' : 'Promover para Dataset' }}
       </button>
     </div>
   </form>

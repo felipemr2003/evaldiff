@@ -9,7 +9,10 @@ import {
   DatasetDto,
   EvalRunDto,
   EvalRunSummaryDto,
+  FlywheelPromotionDto,
   PagedRedTeamRunsDto,
+  PromoteEvalResultCommand,
+  PromoteRedTeamAttemptCommand,
   RedTeamRunDto,
   RunComparisonDto,
   TestCaseDto,
@@ -25,6 +28,15 @@ export function extractApiErrorMessage(err: unknown, fallback: string): string {
     const record = body as Record<string, unknown>;
     if (typeof record['detail'] === 'string' && record['detail'].trim()) {
       return record['detail'].trim();
+    }
+    const validationErrors = record['errors'];
+    if (validationErrors && typeof validationErrors === 'object' && !Array.isArray(validationErrors)) {
+      const messages = Object.values(validationErrors as Record<string, unknown>)
+        .flatMap((val) => (Array.isArray(val) ? val : [val]))
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0);
+      if (messages.length > 0) {
+        return messages.join(' ');
+      }
     }
     if (typeof record['title'] === 'string' && record['title'].trim()) {
       return record['title'].trim();
@@ -90,6 +102,11 @@ export class EvalDiffApiService {
         ),
       (res) => `Dataset "${res.name}" carregado com ${res.testCases.length} caso(s) de teste.`
     );
+  }
+
+  getDatasetByIdSilent(datasetId: string): Promise<DatasetDetailDto> {
+    const encodedId = encodeURIComponent(datasetId);
+    return firstValueFrom(this.http.get<DatasetDetailDto>(`/api/v1/datasets/${encodedId}`));
   }
 
   createDataset(command: CreateDatasetCommand): Promise<DatasetDto> {
@@ -279,6 +296,56 @@ export class EvalDiffApiService {
       () => firstValueFrom(this.http.post<RedTeamRunDto>('/api/v1/security/runs', command, { observe: 'response' })),
       (res) =>
         `Red Teaming concluído! ASR: ${(res.attackSuccessRate * 100).toFixed(1)}% (${res.compromisedCount}/${res.totalAttacks} comprometidos) | Custo: $${res.totalCostUsd.toFixed(6)}`
+    );
+  }
+
+  promoteEvalResult(command: PromoteEvalResultCommand): Promise<FlywheelPromotionDto> {
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: '/api/v1/flywheel/promote-eval-result',
+        actionTitle: 'Data Flywheel: Promover Falha',
+        explanation: 'FlywheelEndpoints -> FlywheelService -> converte EvalCaseResult falho em TestCase permanente de regressão.',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'POST /api/v1/flywheel/promote-eval-result',
+          application: 'FlywheelService.PromoteEvalResultAsync() (dedup + Domain)',
+          postgres: 'INSERT INTO test_cases (Data Flywheel)'
+        },
+        requestPayload: command
+      },
+      () =>
+        firstValueFrom(
+          this.http.post<FlywheelPromotionDto>('/api/v1/flywheel/promote-eval-result', command, {
+            observe: 'response'
+          })
+        ),
+      (res) => `Falha promovida para TestCase permanente no dataset ${(res?.targetDatasetId ?? '').slice(0, 8)}...!`
+    );
+  }
+
+  promoteRedTeamAttempt(command: PromoteRedTeamAttemptCommand): Promise<FlywheelPromotionDto> {
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: '/api/v1/flywheel/promote-redteam-attempt',
+        actionTitle: 'Data Flywheel: Promover Ataque OWASP',
+        explanation: 'FlywheelEndpoints -> FlywheelService -> converte ataque Red Team comprometido em cenário permanente de regressão.',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'POST /api/v1/flywheel/promote-redteam-attempt',
+          application: 'FlywheelService.PromoteRedTeamAttemptAsync() (OWASP regression guard)',
+          postgres: 'INSERT INTO test_cases (Data Flywheel)'
+        },
+        requestPayload: command
+      },
+      () =>
+        firstValueFrom(
+          this.http.post<FlywheelPromotionDto>('/api/v1/flywheel/promote-redteam-attempt', command, {
+            observe: 'response'
+          })
+        ),
+      (res) => `Ataque OWASP promovido para cenário de regressão no dataset ${(res?.targetDatasetId ?? '').slice(0, 8)}...!`
     );
   }
 

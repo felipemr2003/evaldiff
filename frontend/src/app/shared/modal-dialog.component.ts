@@ -3,6 +3,7 @@ import {
   Component,
   ElementRef,
   HostListener,
+  OnDestroy,
   effect,
   input,
   output,
@@ -15,7 +16,11 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (open()) {
-      <div class="modal-backdrop" (click)="onBackdropClick()">
+      <div
+        class="modal-backdrop"
+        (mousedown)="onBackdropMouseDown($event)"
+        (click)="onBackdropClick($event)"
+      >
         <div
           #dialogCard
           class="modal-card"
@@ -23,6 +28,7 @@ import {
           aria-modal="true"
           [attr.aria-labelledby]="titleId()"
           tabindex="-1"
+          (keydown)="onDialogKeyDown($event)"
           (click)="$event.stopPropagation()"
         >
           <div class="modal-header">
@@ -58,7 +64,7 @@ import {
     }
 
     .modal-card {
-      width: min(500px, 100%);
+      width: min(520px, 100%);
       max-height: 90vh;
       overflow-y: auto;
       background: #fff;
@@ -99,7 +105,7 @@ import {
     .icon-close:disabled { opacity: 0.45; cursor: not-allowed; }
   `]
 })
-export class ModalDialogComponent {
+export class ModalDialogComponent implements OnDestroy {
   readonly open = input<boolean>(false);
   readonly title = input.required<string>();
   readonly titleId = input<string>('modal-title');
@@ -108,6 +114,7 @@ export class ModalDialogComponent {
 
   private readonly dialogCard = viewChild<ElementRef<HTMLDivElement>>('dialogCard');
   private previouslyFocused: HTMLElement | null = null;
+  private mouseDownOnBackdrop = false;
 
   constructor() {
     effect(() => {
@@ -116,18 +123,22 @@ export class ModalDialogComponent {
           typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
+        if (typeof document !== 'undefined') {
+          document.body.style.overflow = 'hidden';
+        }
         queueMicrotask(() => {
           const card = this.dialogCard()?.nativeElement;
-          const focusable = card?.querySelector<HTMLElement>(
-            'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])'
-          );
-          (focusable ?? card)?.focus();
+          const focusable = this.getFocusableElements(card);
+          (focusable[0] ?? card)?.focus();
         });
-      } else if (this.previouslyFocused) {
-        this.previouslyFocused.focus();
-        this.previouslyFocused = null;
+      } else {
+        this.restoreEnvironment();
       }
     });
+  }
+
+  ngOnDestroy(): void {
+    this.restoreEnvironment();
   }
 
   @HostListener('document:keydown.escape')
@@ -137,13 +148,59 @@ export class ModalDialogComponent {
     }
   }
 
-  onBackdropClick(): void {
-    this.requestClose();
+  onDialogKeyDown(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    const card = this.dialogCard()?.nativeElement;
+    const focusable = this.getFocusableElements(card);
+    if (focusable.length === 0) {
+      event.preventDefault();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  onBackdropMouseDown(event: MouseEvent): void {
+    this.mouseDownOnBackdrop = event.target === event.currentTarget;
+  }
+
+  onBackdropClick(event: MouseEvent): void {
+    if (this.mouseDownOnBackdrop && event.target === event.currentTarget) {
+      this.requestClose();
+    }
+    this.mouseDownOnBackdrop = false;
   }
 
   requestClose(): void {
     if (!this.busy()) {
       this.closeRequested.emit();
     }
+  }
+
+  private getFocusableElements(container?: HTMLElement): HTMLElement[] {
+    if (!container) return [];
+    return Array.from(
+      container.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    );
+  }
+
+  private restoreEnvironment(): void {
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = '';
+    }
+    if (this.previouslyFocused?.isConnected) {
+      this.previouslyFocused.focus();
+    }
+    this.previouslyFocused = null;
   }
 }
