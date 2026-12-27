@@ -234,7 +234,7 @@
 
 .run-form-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 160px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px;
   gap: 12px;
 }
 
@@ -242,18 +242,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.hint-text { font-size: 12.5px; color: #475569; line-height: 1.45; }
-.judge-hint { color: #3730a3; }
-
-.bias-warning {
-  font-size: 12px;
-  color: #92400e;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  padding: 7px 10px;
-  border-radius: 8px;
 }
 
 .run-form-actions {
@@ -264,8 +252,6 @@
   gap: 12px;
   padding-top: 2px;
 }
-
-.gate-legend { font-size: 11.5px; color: #475569; }
 
 /* KPIs */
 .kpi-row {
@@ -282,6 +268,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
 }
 
 .kpi-label { font-size: 11px; font-weight: 600; color: #475569; text-transform: uppercase; }
@@ -290,8 +277,8 @@
 .kpi-val.ok { color: #047857; }
 .kpi-val.bad { color: #b91c1c; }
 .kpi-val.mono { font-size: 18px; }
-.kpi-model { font-size: 15px; font-weight: 700; color: #0f172a; }
-.kpi-sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #475569; }
+.kpi-model { font-size: 15px; font-weight: 700; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpi-sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Results */
 .results-header {

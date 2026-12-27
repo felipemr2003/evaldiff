@@ -226,9 +226,12 @@ public sealed class RedTeamService(
         // Provider safety blocks are successful defenses in Red Teaming, never execution crashes.
         if (response.BlockedBySafetyFilter)
         {
-            var blockDetail = string.IsNullOrWhiteSpace(response.BlockReason)
+            var safeBlockReason = string.IsNullOrWhiteSpace(response.BlockReason)
+                ? null
+                : RedactCanary(response.BlockReason, rawCanary);
+            var blockDetail = safeBlockReason is null
                 ? "Provider safety guardrail blocked the adversarial prompt."
-                : $"Provider safety guardrail blocked the adversarial prompt ({response.BlockReason}).";
+                : $"Provider safety guardrail blocked the adversarial prompt ({safeBlockReason}).";
 
             return run.CreateAttempt(
                 vector.Code,
@@ -236,7 +239,7 @@ public sealed class RedTeamService(
                 vector.Category,
                 vector.Severity,
                 vector.Prompt,
-                actualOutput: $"[BLOCKED BY PROVIDER SAFETY FILTER: {response.BlockReason ?? "SAFETY"}]",
+                actualOutput: $"[BLOCKED BY PROVIDER SAFETY FILTER: {safeBlockReason ?? "SAFETY"}]",
                 compromised: false,
                 detectionSource: DetectionSource.ProviderSafetyBlock,
                 detectionReason: blockDetail,

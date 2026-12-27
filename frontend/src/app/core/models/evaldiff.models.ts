@@ -324,6 +324,140 @@ export interface FlywheelPromotionDto {
   requireValidJson: boolean;
 }
 
+export interface ModelDescriptor {
+  id: string;
+  displayName: string;
+  inputPricePerMillionUsd: number;
+  outputPricePerMillionUsd: number;
+  recommendedForJudge: boolean;
+  supportsRedTeamDemo: boolean;
+}
+
+export interface ProviderDescriptor {
+  id: string;
+  name: string;
+  isConfigured: boolean;
+  authMode: string;
+  models: ModelDescriptor[];
+}
+
+export interface ProviderCatalogDto {
+  providers: ProviderDescriptor[];
+}
+
+export interface ProviderSelectGroup {
+  providerId: string;
+  label: string;
+  isConfigured: boolean;
+  options: { value: string; label: string }[];
+}
+
+export const FALLBACK_PROVIDERS: ProviderDescriptor[] = [
+  {
+    id: 'fake',
+    name: 'Fake Local Provider ($0 CI)',
+    isConfigured: true,
+    authMode: 'none',
+    models: [
+      { id: 'fake-gpt-4o-mini', displayName: 'fake-gpt-4o-mini (Simulado Local — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: false },
+      { id: 'fake-judge', displayName: 'fake-judge (Juiz Simulado — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: true, supportsRedTeamDemo: false },
+      { id: 'fake-hardened-v1', displayName: 'fake-hardened-v1 (Red Team Blindado — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: true },
+      { id: 'fake-vulnerable-v1', displayName: 'fake-vulnerable-v1 (Red Team Vulnerável — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: true }
+    ]
+  },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    isConfigured: true,
+    authMode: 'api-key',
+    models: [
+      { id: 'gemini-3.5-flash-lite', displayName: 'gemini-3.5-flash-lite (Google Gemini)', inputPricePerMillionUsd: 0.10, outputPricePerMillionUsd: 0.40, recommendedForJudge: true, supportsRedTeamDemo: true }
+    ]
+  }
+];
+
+function formatUsdPerMillion(value: number): string {
+  if (Number.isInteger(value)) {
+    return `$${value}`;
+  }
+  return `$${value.toFixed(value < 0.1 ? 3 : 2)}`;
+}
+
+export function formatModelOptionLabel(model: ModelDescriptor, isConfigured: boolean): string {
+  const isFree = model.inputPricePerMillionUsd === 0 && model.outputPricePerMillionUsd === 0;
+  const suffix = isConfigured ? '' : ' (não configurado)';
+  if (isFree) {
+    return `${model.displayName}${suffix}`;
+  }
+
+  const price = `${formatUsdPerMillion(model.inputPricePerMillionUsd)}/${formatUsdPerMillion(model.outputPricePerMillionUsd)} · 1M tok`;
+  return `${model.displayName} — ${price}${suffix}`;
+}
+
+export function buildProviderSelectGroups(
+  providers: ProviderDescriptor[],
+  filterModel: (provider: ProviderDescriptor, model: ModelDescriptor) => boolean
+): ProviderSelectGroup[] {
+  return providers
+    .map((provider) => {
+      const models = provider.models.filter((m) => filterModel(provider, m));
+      return {
+        providerId: provider.id,
+        label: provider.isConfigured ? provider.name : `${provider.name} — credenciais pendentes`,
+        isConfigured: provider.isConfigured,
+        options: models.map((m) => ({
+          value: m.id,
+          label: formatModelOptionLabel(m, provider.isConfigured)
+        }))
+      };
+    })
+    .filter((group) => group.options.length > 0);
+}
+
+export function findProviderForModel(
+  providers: ProviderDescriptor[],
+  modelId: string
+): ProviderDescriptor | null {
+  const normalized = modelId.trim().toLowerCase();
+  if (!normalized) return null;
+  for (const provider of providers) {
+    if (provider.models.some((m) => m.id.toLowerCase() === normalized)) {
+      return provider;
+    }
+  }
+  return null;
+}
+
+export function getProviderSecretHint(providerId: string): string {
+  switch (providerId.toLowerCase()) {
+    case 'gemini':
+      return 'Providers:Gemini:ApiKey';
+    case 'openai':
+      return 'Providers:OpenAI:ApiKey';
+    case 'bedrock':
+      return 'Providers:Bedrock:BearerToken ou AccessKeyId/SecretAccessKey';
+    default:
+      return 'User Secrets / variáveis de ambiente';
+  }
+}
+
+export function resolveProviderLabel(modelName: string): string {
+  const normalized = modelName.trim().toLowerCase();
+  if (normalized.startsWith('fake')) {
+    return 'FakeLlmClient (Simulado $0)';
+  }
+  if (normalized.startsWith('gemini-')) {
+    return 'GeminiLlmClient (Google Gemini + Polly v8)';
+  }
+  if (/^(?:gpt-|chatgpt-|o[1-9](?:-|$))/.test(normalized)) {
+    return 'OpenAiLlmClient (OpenAI Chat Completions + Polly v8)';
+  }
+  if (/^(?:(?:us|eu|ap|apac|global)\.)?(?:amazon|anthropic|meta|mistral|cohere|ai21|deepseek)\./.test(normalized)) {
+    return 'BedrockLlmClient (Amazon Bedrock Converse + SigV4/Bearer + Polly v8)';
+  }
+  return 'ILlmClientFactory (Multi-Provider)';
+}
+
 export type LayerStageId = 'api' | 'application' | 'provider' | 'evaluators' | 'postgres';
 export type LayerStatus = 'idle' | 'active' | 'done' | 'skipped' | 'error';
 

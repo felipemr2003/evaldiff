@@ -14,3 +14,21 @@ public sealed record LlmResponse(
     decimal CostUsd,
     bool BlockedBySafetyFilter = false,
     string? BlockReason = null);
+
+public sealed record ModelDescriptor(
+    string Id,
+    string DisplayName,
+    decimal InputPricePerMillionUsd,
+    decimal OutputPricePerMillionUsd,
+    bool RecommendedForJudge = false,
+    bool SupportsRedTeamDemo = false);
+
+public sealed record ProviderDescriptor(
+    string Id,
+    string Name,
+    bool IsConfigured,
+    string AuthMode,
+    IReadOnlyList<ModelDescriptor> Models);
+
+public sealed record ProviderCatalogDto(
+    IReadOnlyList<ProviderDescriptor> Providers);

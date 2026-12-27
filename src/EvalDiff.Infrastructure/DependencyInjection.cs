@@ -7,7 +7,9 @@ using EvalDiff.Infrastructure.Dispatch;
 using EvalDiff.Infrastructure.Persistence;
 using EvalDiff.Infrastructure.Persistence.Repositories;
 using EvalDiff.Infrastructure.Providers;
+using EvalDiff.Infrastructure.Providers.Bedrock;
 using EvalDiff.Infrastructure.Providers.Gemini;
+using EvalDiff.Infrastructure.Providers.OpenAI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +39,16 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<OpenAiOptions>()
+            .Bind(configuration.GetSection(OpenAiOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<BedrockOptions>()
+            .Bind(configuration.GetSection(BedrockOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
 
@@ -47,24 +59,48 @@ public static class DependencyInjection
         services.AddScoped<IEvalRunRepository, EvalRunRepository>();
         services.AddScoped<IRedTeamRunRepository, RedTeamRunRepository>();
 
-        var geminiTimeout = configuration.GetValue<int?>($"{GeminiOptions.SectionName}:AttemptTimeoutSeconds") ?? 30;
-        services.AddHttpClient(GeminiOptions.HttpClientName)
-            .AddStandardResilienceHandler(resilience =>
-            {
-                resilience.Retry.MaxRetryAttempts = 3;
-                resilience.Retry.BackoffType = DelayBackoffType.Exponential;
-                resilience.Retry.UseJitter = true;
-                resilience.AttemptTimeout.Timeout = TimeSpan.FromSeconds(geminiTimeout);
-                resilience.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(geminiTimeout * 2);
-                resilience.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(geminiTimeout * 3);
-            });
+        services.AddTransient<AwsSigV4DelegatingHandler>();
+
+        var geminiTimeout = ClampTimeout(configuration.GetValue<int?>($"{GeminiOptions.SectionName}:AttemptTimeoutSeconds"));
+        var openAiTimeout = ClampTimeout(configuration.GetValue<int?>($"{OpenAiOptions.SectionName}:AttemptTimeoutSeconds"));
+        var bedrockTimeout = ClampTimeout(configuration.GetValue<int?>($"{BedrockOptions.SectionName}:AttemptTimeoutSeconds"));
+
+        AddLlmHttpClient(services, GeminiOptions.HttpClientName, geminiTimeout);
+        AddLlmHttpClient(services, OpenAiOptions.HttpClientName, openAiTimeout);
+        // Chain AwsSigV4DelegatingHandler AFTER Polly so every retry gets a freshly signed X-Amz-Date header
+        AddLlmHttpClient(services, BedrockOptions.HttpClientName, bedrockTimeout)
+            .AddHttpMessageHandler<AwsSigV4DelegatingHandler>();
 
         services.AddSingleton<ILlmClient, FakeLlmClient>();
         services.AddSingleton<ILlmClient, GeminiLlmClient>();
+        services.AddSingleton<ILlmClient, OpenAiLlmClient>();
+        services.AddSingleton<ILlmClient, BedrockLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
         services.AddScoped<IRunDispatcher, InMemoryRunDispatcher>();
 
         return services;
+    }
+
+    private static int ClampTimeout(int? configured) =>
+        Math.Clamp(configured ?? 30, 1, 300);
+
+    private static IHttpClientBuilder AddLlmHttpClient(
+        IServiceCollection services,
+        string clientName,
+        int attemptTimeoutSeconds)
+    {
+        var builder = services.AddHttpClient(clientName);
+        builder.AddStandardResilienceHandler(resilience =>
+        {
+            resilience.Retry.MaxRetryAttempts = 2; // 3 total attempts
+            resilience.Retry.BackoffType = DelayBackoffType.Exponential;
+            resilience.Retry.UseJitter = true;
+            resilience.Retry.ShouldRetryAfterHeader = true;
+            resilience.AttemptTimeout.Timeout = TimeSpan.FromSeconds(attemptTimeoutSeconds);
+            resilience.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(attemptTimeoutSeconds * 2);
+            resilience.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds((attemptTimeoutSeconds * 3) + 15);
+        });
+        return builder;
     }
 }

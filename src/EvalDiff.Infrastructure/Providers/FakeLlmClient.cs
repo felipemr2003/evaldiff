@@ -9,9 +9,24 @@ namespace EvalDiff.Infrastructure.Providers;
 public sealed class FakeLlmClient : ILlmClient
 {
     public string ProviderName => "Fake";
+    public bool IsConfigured => true;
 
     public bool SupportsModel(string modelName) =>
-        modelName.StartsWith("fake", StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace(modelName) &&
+        modelName.Trim().StartsWith("fake", StringComparison.OrdinalIgnoreCase);
+
+    public ProviderDescriptor GetDescriptor() => new(
+        Id: "fake",
+        Name: "Fake Local Provider ($0 CI)",
+        IsConfigured: true,
+        AuthMode: "none",
+        Models:
+        [
+            new("fake-gpt-4o-mini", "fake-gpt-4o-mini (Simulado Local — $0)", 0m, 0m, RecommendedForJudge: false),
+            new("fake-judge", "fake-judge (Juiz Simulado — $0)", 0m, 0m, RecommendedForJudge: true),
+            new("fake-hardened-v1", "fake-hardened-v1 (Red Team Blindado — $0)", 0m, 0m, SupportsRedTeamDemo: true),
+            new("fake-vulnerable-v1", "fake-vulnerable-v1 (Red Team Vulnerável — $0)", 0m, 0m, SupportsRedTeamDemo: true)
+        ]);
 
     public Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken = default)
     {

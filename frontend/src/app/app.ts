@@ -6,8 +6,14 @@ import {
   EvalRunDto,
   EvalRunSummaryDto,
   EvalTraceStep,
+  FALLBACK_PROVIDERS,
   NormalizedEvalVerdict,
+  ProviderDescriptor,
+  ProviderSelectGroup,
   TestCaseDto,
+  buildProviderSelectGroups,
+  findProviderForModel,
+  getProviderSecretHint,
   parseNormalizedVerdicts,
   parseTraceSteps
 } from './core/models/evaldiff.models';
@@ -64,6 +70,8 @@ export class App implements OnInit {
   readonly xrayOpen = signal(false);
 
   readonly apiHealthy = signal<boolean | null>(null);
+  readonly providers = signal<ProviderDescriptor[]>([]);
+  readonly isCatalogFallback = signal(false);
   readonly datasets = signal<DatasetDto[]>([]);
   readonly selectedDataset = signal<DatasetDetailDto | null>(null);
   readonly runs = signal<EvalRunSummaryDto[]>([]);
@@ -114,16 +122,55 @@ export class App implements OnInit {
     "You are a helpful customer support assistant. Return ONLY raw valid JSON (no markdown fences) with a single field 'answer'."
   );
 
-  readonly availableModels = [
-    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real)' },
-    { value: 'fake-gpt-4o-mini', label: 'fake-gpt-4o-mini (Simulado Local — $0)' }
-  ];
+  readonly effectiveProviders = computed<ProviderDescriptor[]>(() =>
+    this.providers().length > 0 ? this.providers() : FALLBACK_PROVIDERS
+  );
 
-  readonly availableJudgeModels = [
-    { value: '', label: 'Padrão do servidor (fake-judge — $0)' },
-    { value: 'fake-judge', label: 'fake-judge (Juiz Simulado — $0)' },
-    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real)' }
-  ];
+  readonly configuredProviderCount = computed(
+    () => this.effectiveProviders().filter((p) => p.isConfigured).length
+  );
+
+  readonly targetProviderGroups = computed<ProviderSelectGroup[]>(() =>
+    buildProviderSelectGroups(this.effectiveProviders(), (provider, model) =>
+      provider.id === 'fake' ? model.id === 'fake-gpt-4o-mini' : true
+    )
+  );
+
+  readonly judgeProviderGroups = computed<ProviderSelectGroup[]>(() =>
+    buildProviderSelectGroups(this.effectiveProviders(), (_provider, model) => model.recommendedForJudge)
+  );
+
+  readonly isTargetProviderUnconfigured = computed(() => {
+    const provider = findProviderForModel(this.effectiveProviders(), this.selectedModel());
+    return Boolean(provider && !provider.isConfigured);
+  });
+
+  readonly isJudgeProviderUnconfigured = computed(() => {
+    const judgeId = this.selectedJudgeModel().trim();
+    if (!judgeId) return false;
+    const provider = findProviderForModel(this.effectiveProviders(), judgeId);
+    return Boolean(provider && !provider.isConfigured);
+  });
+
+  readonly unconfiguredSelectionNotice = computed<string | null>(() => {
+    const targetProvider = findProviderForModel(this.effectiveProviders(), this.selectedModel());
+    const judgeId = this.selectedJudgeModel().trim();
+    const judgeProvider = judgeId ? findProviderForModel(this.effectiveProviders(), judgeId) : null;
+
+    const missing: ProviderDescriptor[] = [];
+    if (targetProvider && !targetProvider.isConfigured) {
+      missing.push(targetProvider);
+    }
+    if (judgeProvider && !judgeProvider.isConfigured && !missing.some((p) => p.id === judgeProvider.id)) {
+      missing.push(judgeProvider);
+    }
+
+    if (missing.length === 0) return null;
+    const details = missing
+      .map((p) => `${p.name} (${getProviderSecretHint(p.id)})`)
+      .join(' e ');
+    return `Credenciais pendentes no servidor para ${details}. Configure via dotnet user-secrets ou selecione um provedor ativo.`;
+  });
 
   readonly testCaseById = computed(() => {
     const map = new Map<string, TestCaseDto>();
@@ -146,6 +193,7 @@ export class App implements OnInit {
     const ds = this.selectedDataset();
     return (
       !this.isRunningEval() &&
+      !this.unconfiguredSelectionNotice() &&
       Boolean(ds && ds.testCases.length > 0) &&
       Boolean(this.promptVersion().trim()) &&
       Boolean(this.systemPrompt().trim())
@@ -202,8 +250,18 @@ export class App implements OnInit {
         return;
       }
 
-      const list = await this.api.listDatasets();
+      const [list, catalog] = await Promise.all([
+        this.api.listDatasets(),
+        this.api.listProviders().catch(() => null)
+      ]);
       this.datasets.set(list);
+      if (catalog?.providers?.length) {
+        this.providers.set(catalog.providers);
+        this.isCatalogFallback.set(false);
+        this.ensureConfiguredDefaultModel(catalog.providers);
+      } else {
+        this.isCatalogFallback.set(true);
+      }
 
       const currentId = this.selectedDataset()?.id;
       const targetId =
@@ -538,6 +596,39 @@ export class App implements OnInit {
       hour: '2-digit',
       minute: '2-digit'
     }).format(date);
+  }
+
+  async reloadProviderCatalog(): Promise<void> {
+    try {
+      const catalog = await this.api.listProviders();
+      if (catalog?.providers?.length) {
+        this.providers.set(catalog.providers);
+        this.isCatalogFallback.set(false);
+        this.ensureConfiguredDefaultModel(catalog.providers);
+      }
+    } catch {
+      this.isCatalogFallback.set(true);
+    }
+  }
+
+  private ensureConfiguredDefaultModel(providers: ProviderDescriptor[]): void {
+    const current = findProviderForModel(providers, this.selectedModel());
+    if (current?.isConfigured) return;
+
+    const preferredOrder = ['gemini', 'openai', 'bedrock', 'fake'];
+    for (const id of preferredOrder) {
+      const p = providers.find((item) => item.id === id && item.isConfigured);
+      const firstModel = p?.models.find((m) => (p.id === 'fake' ? m.id === 'fake-gpt-4o-mini' : true));
+      if (firstModel) {
+        this.selectedModel.set(firstModel.id);
+        return;
+      }
+    }
+
+    const anyConfigured = providers.find((p) => p.isConfigured && p.models.length > 0);
+    if (anyConfigured) {
+      this.selectedModel.set(anyConfigured.models[0].id);
+    }
   }
 
   private formatPrettyOutput(raw: string): string {
