@@ -1,6 +1,6 @@
 # EvalDiff
 
-> **AI QA, LLM Evaluation, OWASP Red Teaming & Regression Engine** — Evaluate prompts, models, and agent outputs with deterministic checks, binary LLM-as-a-Judge rubrics, automated OWASP Red Teaming (ASR + crypto canary tokens), FinOps tracking, and CI/CD Release Gates.
+> **AI QA, LLM Evaluation, OWASP Red Teaming, Trace Inspector, Data Flywheel & Multi-Provider Regression Engine** — Evaluate prompts, models, and agent outputs across Google Gemini, OpenAI, and Amazon Bedrock with deterministic checks, binary LLM-as-a-Judge rubrics, step-by-step Trace Inspection, automated OWASP Red Teaming, FinOps tracking, and CI/CD Release Gates.
 
 [![CI](https://github.com/felipemr2003/evaldiff/actions/workflows/ci.yml/badge.svg)](https://github.com/felipemr2003/evaldiff/actions/workflows/ci.yml)
 
@@ -15,7 +15,7 @@ Shipping LLM features into production is easy; knowing whether a prompt tweak or
 src/
 ├── EvalDiff.Domain         # Zero external dependencies: encapsulated entities, Result<T>, Errors
 ├── EvalDiff.Application    # Package-by-Feature: Datasets/, Evaluations/, Providers/ (services, interfaces, DTOs)
-├── EvalDiff.Infrastructure # EF Core + PostgreSQL 17 (Fluent API), LLM Provider adapters, Dispatchers
+├── EvalDiff.Infrastructure # EF Core + PostgreSQL 17 (Fluent API), Multi-Provider LLMs (Gemini, OpenAI, Bedrock SigV4), Dispatchers
 ├── EvalDiff.Api            # Modular Minimal APIs (IEndpointModule, /api/v1/...), ProblemDetails (RFC 7807), /health
 └── EvalDiff.Cli            # CI/CD Release Gate CLI (reuses Application & Infrastructure directly)
 

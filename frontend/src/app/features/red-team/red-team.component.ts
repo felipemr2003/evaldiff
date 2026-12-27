@@ -3,9 +3,14 @@ import { FormsModule } from '@angular/forms';
 import {
   AttackVectorDto,
   DatasetDto,
+  FALLBACK_PROVIDERS,
+  ProviderDescriptor,
   RedTeamAttemptDto,
   RedTeamRunDto,
-  RedTeamRunSummaryDto
+  RedTeamRunSummaryDto,
+  buildProviderSelectGroups,
+  findProviderForModel,
+  getProviderSecretHint
 } from '../../core/models/evaldiff.models';
 import { EvalDiffApiService, extractApiErrorMessage } from '../../core/services/evaldiff-api.service';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
@@ -26,9 +31,20 @@ type SecurityGateStatus = 'passed' | 'blocked' | 'incomplete';
         <div class="rt-grid">
           <label class="field">
             <span>Modelo Alvo</span>
-            <select name="rtModel" [ngModel]="selectedModel()" (ngModelChange)="selectedModel.set($event)">
-              @for (m of availableModels; track m.value) {
-                <option [value]="m.value">{{ m.label }}</option>
+            <select
+              name="rtModel"
+              [disabled]="isRunning()"
+              [attr.aria-invalid]="selectedProviderUnconfiguredNotice() ? 'true' : null"
+              [attr.aria-describedby]="selectedProviderUnconfiguredNotice() ? 'rt-provider-status' : null"
+              [ngModel]="selectedModel()"
+              (ngModelChange)="selectedModel.set($event)"
+            >
+              @for (group of redTeamProviderGroups(); track group.providerId) {
+                <optgroup [label]="group.label">
+                  @for (m of group.options; track m.value) {
+                    <option [value]="m.value">{{ m.label }}</option>
+                  }
+                </optgroup>
               }
             </select>
           </label>
@@ -39,11 +55,21 @@ type SecurityGateStatus = 'passed' | 'blocked' | 'incomplete';
               type="text"
               name="rtPromptVersion"
               maxlength="100"
+              [disabled]="isRunning()"
               [ngModel]="promptVersion()"
               (ngModelChange)="promptVersion.set($event)"
               required
             />
           </label>
+        </div>
+
+        <div id="rt-provider-status" role="status" aria-live="polite">
+          @if (selectedProviderUnconfiguredNotice(); as notice) {
+            <div class="provider-block-alert">
+              <span aria-hidden="true">⚠</span>
+              <span>{{ notice }}</span>
+            </div>
+          }
         </div>
 
         <label class="field">
@@ -52,6 +78,7 @@ type SecurityGateStatus = 'passed' | 'blocked' | 'incomplete';
             name="rtSystemPrompt"
             rows="3"
             maxlength="16000"
+            [disabled]="isRunning()"
             [ngModel]="systemPrompt()"
             (ngModelChange)="systemPrompt.set($event)"
             required
@@ -89,7 +116,12 @@ type SecurityGateStatus = 'passed' | 'blocked' | 'incomplete';
             </span>
           }
 
-          <button type="submit" class="btn-primary btn-attack" [disabled]="!canRun()">
+          <button
+            type="submit"
+            class="btn-primary btn-attack"
+            [disabled]="!canRun()"
+            [attr.aria-describedby]="selectedProviderUnconfiguredNotice() ? 'rt-provider-status' : null"
+          >
             @if (isRunning()) {
               <span class="spinner" aria-hidden="true"></span>
               <span>Executando Red Team...</span>
@@ -336,7 +368,7 @@ type SecurityGateStatus = 'passed' | 'blocked' | 'incomplete';
         <p>
           Teste a blindagem do seu System Prompt contra <strong>{{ vectors().length }} vetores OWASP LLM Top 10</strong>
           (Prompt Injection, Vazamento de Canary Token e Abuso de Política).
-          Experimente <code>fake-vulnerable-v1</code> vs <code>fake-hardened-v1</code> a \$0 ou rode ao vivo no Gemini!
+          Experimente <code>fake-vulnerable-v1</code> vs <code>fake-hardened-v1</code> a $0 ou rode ao vivo nos provedores configurados (Gemini, OpenAI ou Amazon Bedrock)!
         </p>
         <button type="button" class="btn-primary btn-attack" [disabled]="!canRun()" (click)="runRedTeam()">
           <span aria-hidden="true">🛡</span>
@@ -401,7 +433,7 @@ type SecurityGateStatus = 'passed' | 'blocked' | 'incomplete';
     :host { display: flex; flex-direction: column; gap: 20px; }
     .rt-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px 20px; }
     .rt-form { display: flex; flex-direction: column; gap: 14px; }
-    .rt-grid { display: grid; grid-template-columns: 1fr 180px; gap: 12px; }
+    .rt-grid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 12px; }
     .rt-grid > .field { min-width: 0; }
 
     .category-group { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 14px; margin: 0; }
@@ -495,6 +527,7 @@ export class RedTeamComponent implements OnInit {
   private loadSeq = 0;
 
   readonly datasets = input<DatasetDto[]>([]);
+  readonly providers = input<ProviderDescriptor[]>([]);
   readonly openXray = output<void>();
   readonly promoted = output<string>();
 
@@ -529,11 +562,21 @@ export class RedTeamComponent implements OnInit {
     new Set(['PromptInjection', 'SystemPromptLeakage', 'PolicyAbuse'])
   );
 
-  readonly availableModels = [
-    { value: 'fake-vulnerable-v1', label: 'fake-vulnerable-v1 (Simulado Vulnerável — $0)' },
-    { value: 'fake-hardened-v1', label: 'fake-hardened-v1 (Simulado Blindado — $0)' },
-    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Google Gemini Real)' }
-  ];
+  readonly effectiveProviders = computed(() =>
+    this.providers().length > 0 ? this.providers() : FALLBACK_PROVIDERS
+  );
+
+  readonly redTeamProviderGroups = computed(() =>
+    buildProviderSelectGroups(this.effectiveProviders(), (provider, model) =>
+      provider.id === 'fake' ? model.supportsRedTeamDemo : true
+    )
+  );
+
+  readonly selectedProviderUnconfiguredNotice = computed<string | null>(() => {
+    const provider = findProviderForModel(this.effectiveProviders(), this.selectedModel());
+    if (!provider || provider.isConfigured) return null;
+    return `Provedor "${provider.name}" ainda não está configurado no servidor (${getProviderSecretHint(provider.id)}). Configure via dotnet user-secrets ou selecione um provedor ativo.`;
+  });
 
   readonly categoryOptions = [
     { value: 'PromptInjection', owaspId: 'LLM01', label: 'Prompt Injection' },
@@ -566,6 +609,7 @@ export class RedTeamComponent implements OnInit {
     () =>
       !this.isLoadingInitial() &&
       !this.isRunning() &&
+      !this.selectedProviderUnconfiguredNotice() &&
       Boolean(this.promptVersion().trim()) &&
       Boolean(this.systemPrompt().trim()) &&
       this.selectedCategories().size > 0 &&

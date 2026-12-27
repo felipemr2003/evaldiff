@@ -194,6 +194,7 @@
       } @else if (activeView() === 'redteam') {
         <app-red-team
           [datasets]="datasets()"
+          [providers]="effectiveProviders()"
           (openXray)="xrayOpen.set(true)"
           (promoted)="onRedTeamPromoted($event)"
         />
@@ -211,14 +212,28 @@
             <form class="run-form" (ngSubmit)="runEvaluation()">
               <div class="run-form-row">
                 <label class="field">
-                  <span>Modelo de IA (Alvo)</span>
+                  <span>
+                    Modelo de IA (Alvo ·
+                    @if (isCatalogFallback()) {
+                      catálogo local)
+                    } @else {
+                      {{ configuredProviderCount() }}/{{ effectiveProviders().length }} provedores ativos)
+                    }
+                  </span>
                   <select
                     name="modelName"
+                    [disabled]="isRunningEval()"
+                    [attr.aria-invalid]="isTargetProviderUnconfigured() ? 'true' : null"
+                    [attr.aria-describedby]="unconfiguredSelectionNotice() ? 'eval-provider-status' : null"
                     [ngModel]="selectedModel()"
                     (ngModelChange)="selectedModel.set($event)"
                   >
-                    @for (m of availableModels; track m.value) {
-                      <option [value]="m.value">{{ m.label }}</option>
+                    @for (group of targetProviderGroups(); track group.providerId) {
+                      <optgroup [label]="group.label">
+                        @for (m of group.options; track m.value) {
+                          <option [value]="m.value">{{ m.label }}</option>
+                        }
+                      </optgroup>
                     }
                   </select>
                 </label>
@@ -227,11 +242,19 @@
                   <span>Modelo Juiz (LLM-as-a-Judge)</span>
                   <select
                     name="judgeModel"
+                    [disabled]="isRunningEval()"
+                    [attr.aria-invalid]="isJudgeProviderUnconfigured() ? 'true' : null"
+                    [attr.aria-describedby]="unconfiguredSelectionNotice() ? 'eval-provider-status' : null"
                     [ngModel]="selectedJudgeModel()"
                     (ngModelChange)="selectedJudgeModel.set($event)"
                   >
-                    @for (jm of availableJudgeModels; track jm.value) {
-                      <option [value]="jm.value">{{ jm.label }}</option>
+                    <option value="">Padrão do servidor (automático)</option>
+                    @for (group of judgeProviderGroups(); track group.providerId) {
+                      <optgroup [label]="group.label">
+                        @for (jm of group.options; track jm.value) {
+                          <option [value]="jm.value">{{ jm.label }}</option>
+                        }
+                      </optgroup>
                     }
                   </select>
                 </label>
@@ -242,6 +265,7 @@
                     type="text"
                     name="promptVersion"
                     maxlength="100"
+                    [disabled]="isRunningEval()"
                     [ngModel]="promptVersion()"
                     (ngModelChange)="promptVersion.set($event)"
                     required
@@ -249,11 +273,30 @@
                 </label>
               </div>
 
+              @if (isCatalogFallback()) {
+                <div class="provider-fallback-notice">
+                  <span>Catálogo dinâmico indisponível — exibindo provedores padrão locais.</span>
+                  <button type="button" class="link-btn" (click)="reloadProviderCatalog()">
+                    Recarregar catálogo
+                  </button>
+                </div>
+              }
+
+              <div id="eval-provider-status" role="status" aria-live="polite">
+                @if (unconfiguredSelectionNotice(); as notice) {
+                  <div class="provider-block-alert">
+                    <span aria-hidden="true">⚠</span>
+                    <span>{{ notice }}</span>
+                  </div>
+                }
+              </div>
+
               <label class="field">
                 <span>System Prompt</span>
                 <textarea
                   name="systemPrompt"
                   rows="2"
+                  [disabled]="isRunningEval()"
                   [ngModel]="systemPrompt()"
                   (ngModelChange)="systemPrompt.set($event)"
                   required
@@ -285,7 +328,12 @@
               <div class="run-form-actions">
                 <span class="gate-legend">Gate visual: Pass Rate ≥ {{ formatPercent(passRateGate) }}</span>
 
-                <button type="submit" class="btn-primary btn-run" [disabled]="!canTriggerEval()">
+                <button
+                  type="submit"
+                  class="btn-primary btn-run"
+                  [disabled]="!canTriggerEval()"
+                  [attr.aria-describedby]="unconfiguredSelectionNotice() ? 'eval-provider-status' : null"
+                >
                   @if (isRunningEval()) {
                     <span class="spinner" aria-hidden="true"></span>
                     <span>Executando {{ selectedModel() }}...</span>

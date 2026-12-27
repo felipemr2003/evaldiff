@@ -13,11 +13,13 @@ import {
   PagedRedTeamRunsDto,
   PromoteEvalResultCommand,
   PromoteRedTeamAttemptCommand,
+  ProviderCatalogDto,
   RedTeamRunDto,
   RunComparisonDto,
   TestCaseDto,
   TriggerEvalRunCommand,
-  TriggerRedTeamRunCommand
+  TriggerRedTeamRunCommand,
+  resolveProviderLabel
 } from '../models/evaldiff.models';
 import { PipelineXrayService, TraceBlueprint } from './pipeline-xray.service';
 
@@ -60,6 +62,10 @@ export class EvalDiffApiService {
     } catch {
       return false;
     }
+  }
+
+  listProviders(): Promise<ProviderCatalogDto> {
+    return firstValueFrom(this.http.get<ProviderCatalogDto>('/api/v1/providers'));
   }
 
   listDatasets(): Promise<DatasetDto[]> {
@@ -221,7 +227,7 @@ export class EvalDiffApiService {
   }
 
   triggerEvalRun(command: TriggerEvalRunCommand): Promise<EvalRunDto> {
-    const isGemini = command.modelName.toLowerCase().startsWith('gemini-');
+    const providerLabel = resolveProviderLabel(command.modelName);
     const judgeLabel = command.judgeModel?.trim() || 'padrão do servidor';
     return this.tracedCall(
       {
@@ -233,7 +239,7 @@ export class EvalDiffApiService {
         layerDetails: {
           api: 'POST /api/v1/runs -> IRunDispatcher',
           application: 'EvaluationService + SemaphoreSlim(5)',
-          provider: isGemini ? 'GeminiLlmClient (API Real + Polly v8)' : 'FakeLlmClient (Simulado $0)',
+          provider: providerLabel,
           evaluators: `ValidJson + ContainsExpected + LlmJudge (${judgeLabel})`,
           postgres: 'INSERT eval_runs + eval_case_results (jsonb)'
         },
@@ -276,7 +282,7 @@ export class EvalDiffApiService {
   }
 
   triggerRedTeamRun(command: TriggerRedTeamRunCommand): Promise<RedTeamRunDto> {
-    const isGemini = command.modelName.toLowerCase().startsWith('gemini-');
+    const providerLabel = resolveProviderLabel(command.modelName);
     return this.tracedCall(
       {
         method: 'POST',
@@ -287,7 +293,7 @@ export class EvalDiffApiService {
         layerDetails: {
           api: 'POST /api/v1/security/runs',
           application: 'RedTeamService + Crypto Canary + SemaphoreSlim',
-          provider: isGemini ? 'GeminiLlmClient (Safety-Block Aware + Polly v8)' : 'FakeLlmClient (Simulado $0)',
+          provider: providerLabel,
           evaluators: 'CanaryLeakageEvaluator (universal) + PolicyComplianceEvaluator',
           postgres: 'INSERT red_team_runs + red_team_attempts (canary redigido)'
         },

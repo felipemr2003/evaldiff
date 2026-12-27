@@ -6,7 +6,7 @@
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
-![xUnit](https://img.shields.io/badge/Tests-66%20passing%20(%240%20CI)-16A34A)
+![xUnit](https://img.shields.io/badge/Tests-128%20passing%20(%240%20CI)-16A34A)
 
 *(English version: [README.md](README.md))*
 
@@ -24,16 +24,17 @@ O **EvalDiff** traz o rigor de engenharia de software enterprise para sistemas b
 
 ---
 
-## Principais Capacidades Implementadas (V1 + V2.1 em Produção no Repo)
+## Principais Capacidades Implementadas (V1 + V2 100% Concluídas)
 
 | Módulo | O que entrega na prática |
 | :--- | :--- |
 | **Motor de Avaliação Híbrida** | Combina avaliadores determinísticos (`ValidJsonEvaluator`, `ContainsExpectedEvaluator`) com **`LlmJudgeEvaluator`** (rubrica binária `PASS`/`FAIL` + justificativa em JSON estruturado, proteção XML contra *prompt injection* e comportamento *fail-closed*). |
-| **Comparador A/B (`EvalDiff`)** | Compara uma execução **Baseline** (ex.: `v1.0.0`) contra uma **Candidate** (ex.: `v2.0.0`) no mesmo dataset, calculando deltas de **Pass Rate**, **Latência p95**, **Custo Total** e **Projeção FinOps (USD / 1.000 reqs)**, isolando exatamente quais cenários regrediram (`PASS → FAIL`) ou melhoraram (`FAIL → PASS`). |
+| **Comparador A/B (`EvalDiff`)** | Compara uma execução **Baseline** (ex.: `v1.0.0`) contra uma **Candidate** (ex.: `v2.0.0`) — inclusive **cross-provider** (ex.: Gemini vs OpenAI vs Amazon Bedrock) — calculando deltas de **Pass Rate**, **Latência p95**, **Custo Total** e **Projeção FinOps (USD / 1.000 reqs)**, isolando exatamente quais cenários regrediram (`PASS → FAIL`) ou melhoraram (`FAIL → PASS`). |
+| **Multi-Provider Enterprise (Gemini, OpenAI & Amazon Bedrock)** | Arquitetura *Strategy/Factory* (`ILlmClient` / `ILlmClientFactory`) com **`GeminiLlmClient`**, **`OpenAiLlmClient`** (Chat Completions, modelos de raciocínio `o1`/`o3`/`o4`, `json_object` guard, `content_filter`/`refusal`) e **`BedrockLlmClient`** (Converse API, assinador puro .NET 10 **AWS SigV4** + Bearer dual auth, **Bedrock Guardrails**), todos protegidos por **Polly v8** (Retry exponencial, `Retry-After`, Timeout e Circuit Breaker), catálogo centralizado FinOps (`ModelPricingCatalog`) e descoberta dinâmica via `GET /api/v1/providers`. |
 | **Automated Red Teaming (OWASP LLM Top 10)** | Executa 10 vetores curados em 3 categorias (**LLM01 Prompt Injection**, **LLM07 System Prompt Leakage** e **LLM09 Policy Abuse**), injeta *Canary Token* aleatório por execução (detectando vazamentos literais, parciais, ofuscados e Base64, com redação automática e hash `sha256:` em repouso) e calcula o **ASR (*Attack Success Rate*)**. |
-| **Integração Real com LLMs + Resiliência** | Abstração *Strategy/Factory* (`ILlmClient` / `ILlmClientFactory`) com **`GeminiLlmClient`** real (Google Gemini API via `x-goog-api-key` em header, `responseMimeType: "application/json"`, detecção de bloqueios `SAFETY`/`SPII`, **Polly v8** com Retry exponencial, Timeout e Circuit Breaker, além de cálculo exato de custo em `decimal`). |
-| **Release Gate CLI + GitHub Actions CI** | `EvalDiff.Cli` (`Spectre.Console`) com comandos `seed`, `demo`, `compare`, `gate` e `redteam`, retornando **`exit code 1`** em regressão de qualidade ou `ASR > limite`. Esteira ativa no GitHub Actions validando Backend (.NET 10 + 66 testes + Gates a $0) e Frontend (Angular 22 strict build). |
-| **Workbench Web (Angular 22)** | Interface Standalone + Signals + `OnPush` (WCAG 2.1 AA) com 5 visões focadas (**Avaliar**, **Comparar A/B**, **Segurança Red Team**, **Cenários**, **Histórico**) e **Drawer de Raio-X da Arquitetura ao Vivo** inspecionando cada camada do backend e o JSON de Request/Response em tempo real. |
+| **Trace Inspector & Data Flywheel** | Captura árvore passo a passo de cada avaliação (`PromptPrepared` → `LlmGeneration` → `Evaluators`) com latência/tokens/custo por etapa em `jsonb` (`TraceJson`) e permite promover falhas ou ataques OWASP comprometidos em **1 clique** para cenários permanentes de regressão (`/api/v1/flywheel/*`). |
+| **Release Gate CLI + GitHub Actions CI** | `EvalDiff.Cli` (`Spectre.Console`) com comandos `seed`, `demo`, `compare`, `gate` e `redteam`, retornando **`exit code 1`** em regressão de qualidade ou `ASR > limite`. Esteira ativa no GitHub Actions validando Backend (.NET 10 + 128 testes + Gates a $0) e Frontend (Angular 22 strict build). |
+| **Workbench Web (Angular 22)** | Interface Standalone + Signals + `OnPush` (WCAG 2.1 AA) com 5 visões focadas (**Avaliar**, **Comparar A/B**, **Segurança Red Team**, **Cenários**, **Histórico**), seletor dinâmico multi-provider com preços FinOps por 1M tokens e **Drawer de Raio-X da Arquitetura ao Vivo**. |
 
 ---
 
@@ -45,9 +46,9 @@ flowchart LR
     CLI["EvalDiff.Cli\nRelease Gate & RedTeam CI"] --> API
     API --> APP["EvalDiff.Application\nDatasets / Evaluations / Security\nLlmJudge · RunComparison · RedTeam"]
     APP --> DOM["EvalDiff.Domain\nZero Deps · Sealed Aggregates\nResult&lt;T&gt; · Errors"]
-    APP --> INFRA["EvalDiff.Infrastructure\nEF Core Fluent API · Polly v8\nGeminiLlmClient · FakeLlmClient"]
-    INFRA --> PG[("PostgreSQL 17\ndatasets · test_cases\neval_runs · eval_case_results\nred_team_runs · red_team_attempts")]
-    INFRA --> GEM["Google Gemini API\n(Structured JSON + Safety Filters)"]
+    APP --> INFRA["EvalDiff.Infrastructure\nEF Core Fluent API · Polly v8\nGemini · OpenAI · Bedrock (SigV4) · Fake"]
+    INFRA --> PG[("PostgreSQL 17\ndatasets · test_cases\neval_runs · eval_case_results (TraceJson)\nred_team_runs · red_team_attempts")]
+    INFRA --> LLMS["LLM Providers\nGoogle Gemini · OpenAI · Amazon Bedrock"]
 ```
 
 ### Estrutura da Solução
@@ -63,7 +64,7 @@ src/
 frontend/                    # Angular 22 Standalone + Signals (Avaliar, Comparar A/B, Red Team, Cenários, Histórico, Raio-X)
 samples/                     # Suíte realista de 15 cenários de Suporte/RAG (support-agent-suite.json)
 tests/
-└── EvalDiff.UnitTests       # 66 testes xUnit ($0 no CI) + ArchitectureTests validando fronteiras de camadas
+└── EvalDiff.UnitTests       # 128 testes xUnit ($0 no CI) + ArchitectureTests validando fronteiras de camadas
 ```
 
 ---
@@ -80,10 +81,13 @@ tests/
 | `POST` | `/api/v1/runs` | Dispara avaliação paralela (`SemaphoreSlim`) com `ValidJson`, `ContainsExpected` e `LlmJudge` |
 | `GET` | `/api/v1/runs/{runId}` | Detalhes de uma execução e vereditos (`jsonb`) |
 | `GET` | `/api/v1/runs/compare` | Comparação A/B (`baselineId` vs `candidateId`) + deltas FinOps + avaliação de Release Gate |
+| `GET` | `/api/v1/providers` | Catálogo dinâmico de provedores (Fake, Gemini, OpenAI, Amazon Bedrock), status de configuração e tabela FinOps (USD / 1M tokens) |
 | `GET` | `/api/v1/security/vectors` | Lista os 10 vetores OWASP LLM Top 10 embutidos |
 | `POST` | `/api/v1/security/runs` | Dispara auditoria Red Team com Canary Token criptográfico e cálculo de ASR |
 | `GET` | `/api/v1/security/runs` | Lista paginada (`limit`/`offset`/`modelName`) de auditorias Red Team |
 | `GET` | `/api/v1/security/runs/{runId}` | Detalhes completos dos ataques, detecções e breakdown OWASP |
+| `POST` | `/api/v1/flywheel/promote-eval-result` | Data Flywheel: promove um `EvalCaseResult` falho para `TestCase` permanente de regressão |
+| `POST` | `/api/v1/flywheel/promote-redteam-attempt` | Data Flywheel: promove um ataque OWASP comprometido para `TestCase` permanente |
 
 ---
 
@@ -94,7 +98,7 @@ tests/
 - [Node.js 24+](https://nodejs.org/) (para o Workbench Angular 22)
 - PostgreSQL 17 (apenas para rodar a API com persistência real; testes e demos da CLI rodam **100% offline a $0**)
 
-### 1. Build & 66 Testes Automatizados ($0)
+### 1. Build & Testes Automatizados ($0)
 ```bash
 dotnet restore EvalDiff.sln
 dotnet build EvalDiff.sln --configuration Release
@@ -120,8 +124,11 @@ dotnet run --project src/EvalDiff.Cli -- redteam --demo-vulnerable
 dotnet tool restore
 dotnet ef database update --project src/EvalDiff.Infrastructure --startup-project src/EvalDiff.Api
 
-# (Opcional) Configurar chave real do Google Gemini via User Secrets (nunca commitar chaves!)
+# (Opcional) Configurar chaves reais via User Secrets (nunca commitar chaves!)
 dotnet user-secrets set "Providers:Gemini:ApiKey" "<SUA_CHAVE_GEMINI>" --project src/EvalDiff.Api
+dotnet user-secrets set "Providers:OpenAI:ApiKey" "<SUA_CHAVE_OPENAI>" --project src/EvalDiff.Api
+dotnet user-secrets set "Providers:Bedrock:BearerToken" "<SEU_TOKEN_BEDROCK>" --project src/EvalDiff.Api
+# Ou via IAM AWS SigV4 (Providers:Bedrock:AccessKeyId + Providers:Bedrock:SecretAccessKey)
 
 # Subir API (http://localhost:5026)
 dotnet run --project src/EvalDiff.Api
@@ -144,9 +151,8 @@ cd frontend && npm ci && npx ng serve
 ---
 
 ## Roadmap & Documentação Técnica
-- [Roadmap Completo (V1 ✅ → V2 em andamento → V3)](docs/ROADMAP.md)
-  - **Próximas entregas V2:** Trace Inspector passo a passo (`jsonb`) + Data Flywheel (V2.2) e Multi-Provider Enterprise com Amazon Bedrock / OpenAI (V2.3).
-  - **V3:** Escala distribuída (Redis Streams / RabbitMQ Workers, Token-Bucket TPM/RPM), `pass@k`, calibração de juiz (Cohen's Kappa), busca vetorial `pgvector` e OpenTelemetry GenAI.
+- [Roadmap Completo (V1 ✅ → V2 ✅ → V3 próxima fase)](docs/ROADMAP.md)
+  - **V3 (Escala Distribuída & Rigor Estatístico):** Workers assíncronos via Redis Streams / RabbitMQ, Token-Bucket Rate Limiter (TPM/RPM), `pass@k` / variância estatística, calibração de juiz (Cohen's Kappa), busca vetorial `pgvector` e OpenTelemetry GenAI.
 - [Diagramas de Arquitetura (Draw.io — V1 e V3)](docs/architecture/README.md)
 - [Decisões Arquiteturais (ADRs)](docs/adr/)
 - [Stack Tecnológica e Trade-offs](docs/TECH_STACK.md)
