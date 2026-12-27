@@ -16,13 +16,34 @@ public sealed partial class GeminiLlmClient(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    [GeneratedRegex("^gemini-[a-zA-Z0-9._-]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^gemini-(?!.*\.\.)[a-zA-Z0-9._-]{1,100}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AllowedModelRegex();
 
     public string ProviderName => "Gemini";
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(options.Value.ApiKey);
 
     public bool SupportsModel(string modelName) =>
         !string.IsNullOrWhiteSpace(modelName) && AllowedModelRegex().IsMatch(modelName.Trim());
+
+    public ProviderDescriptor GetDescriptor()
+    {
+        var fallback = new ModelPricing(options.Value.InputPricePerMillionTokensUsd, options.Value.OutputPricePerMillionTokensUsd);
+        var flashLitePrice = ModelPricingCatalog.Resolve("gemini-3.5-flash-lite", fallback);
+        var flashPrice = ModelPricingCatalog.Resolve("gemini-2.5-flash", fallback);
+        var proPrice = ModelPricingCatalog.Resolve("gemini-2.5-pro", fallback);
+
+        return new ProviderDescriptor(
+            Id: "gemini",
+            Name: "Google Gemini",
+            IsConfigured: IsConfigured,
+            AuthMode: "api-key",
+            Models:
+            [
+                new("gemini-3.5-flash-lite", "gemini-3.5-flash-lite (Google Gemini)", flashLitePrice.InputPricePerMillionUsd, flashLitePrice.OutputPricePerMillionUsd, RecommendedForJudge: true, SupportsRedTeamDemo: true),
+                new("gemini-2.5-flash", "gemini-2.5-flash (Google Gemini)", flashPrice.InputPricePerMillionUsd, flashPrice.OutputPricePerMillionUsd, RecommendedForJudge: true, SupportsRedTeamDemo: true),
+                new("gemini-2.5-pro", "gemini-2.5-pro (Google Gemini)", proPrice.InputPricePerMillionUsd, proPrice.OutputPricePerMillionUsd, RecommendedForJudge: true)
+            ]);
+    }
 
     public async Task<LlmResponse> CompleteAsync(
         LlmRequest request,
@@ -36,7 +57,13 @@ public sealed partial class GeminiLlmClient(
                 "dotnet user-secrets set \"Providers:Gemini:ApiKey\" \"<YOUR_KEY>\" --project src/EvalDiff.Api");
         }
 
-        var endpoint = $"{cfg.BaseUrl.TrimEnd('/')}/models/{Uri.EscapeDataString(request.Model)}:generateContent";
+        var model = request.Model?.Trim() ?? string.Empty;
+        if (!SupportsModel(model))
+        {
+            throw new ArgumentException($"Unsupported Gemini model identifier '{model}'.", nameof(request));
+        }
+
+        var endpoint = $"{cfg.BaseUrl.Trim().TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent";
 
         var systemInstruction = string.IsNullOrWhiteSpace(request.SystemPrompt)
             ? null
@@ -52,17 +79,16 @@ public sealed partial class GeminiLlmClient(
             Content = JsonContent.Create(payload, options: SerializerOptions)
         };
         // Send API key via header instead of query string so secrets never leak into access logs.
-        httpRequest.Headers.Add("x-goog-api-key", cfg.ApiKey);
+        httpRequest.Headers.Add("x-goog-api-key", cfg.ApiKey.Trim());
 
         var httpClient = httpClientFactory.CreateClient(GeminiOptions.HttpClientName);
         using var response = await httpClient.SendAsync(httpRequest, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            var snippet = errorBody.Length > 300 ? errorBody[..300] : errorBody;
+            var errorCode = await ProviderHttpSecurity.ExtractSafeGeminiErrorCodeAsync(response, cancellationToken);
             throw new HttpRequestException(
-                $"Gemini API request failed with HTTP {(int)response.StatusCode} ({response.ReasonPhrase}): {snippet}",
+                $"Gemini API request failed with HTTP {(int)response.StatusCode} ({errorCode}).",
                 inner: null,
                 statusCode: response.StatusCode);
         }
@@ -72,7 +98,8 @@ public sealed partial class GeminiLlmClient(
 
         var inputTokens = body.UsageMetadata?.PromptTokenCount ?? 0;
         var outputTokens = body.UsageMetadata?.CandidatesTokenCount ?? 0;
-        var costUsd = cfg.CalculateCostUsd(inputTokens, outputTokens);
+        var fallback = new ModelPricing(cfg.InputPricePerMillionTokensUsd, cfg.OutputPricePerMillionTokensUsd);
+        var costUsd = ModelPricingCatalog.CalculateCostUsd(model, inputTokens, outputTokens, fallback);
 
         if (!string.IsNullOrWhiteSpace(body.PromptFeedback?.BlockReason))
         {
