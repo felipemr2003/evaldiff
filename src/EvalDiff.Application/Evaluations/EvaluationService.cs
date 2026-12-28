@@ -4,6 +4,7 @@ using EvalDiff.Application.Common.Abstractions;
 using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Providers;
 using EvalDiff.Domain.Common;
+using EvalDiff.Domain.Datasets;
 using EvalDiff.Domain.Evaluations;
 using Microsoft.Extensions.Options;
 
@@ -15,26 +16,251 @@ public sealed class EvaluationService(
     IUnitOfWork unitOfWork,
     ILlmClientFactory llmClientFactory,
     IEnumerable<IEvaluator> evaluators,
-    IOptions<EvalEngineOptions>? engineOptions = null) : IEvaluationService
+    IOptions<EvalEngineOptions>? engineOptions = null,
+    IEvalJobQueue? jobQueue = null,
+    IEvalRunCancellationRegistry? cancellationRegistry = null) : IEvaluationService
 {
     private readonly IReadOnlyList<IEvaluator> _evaluators = evaluators.ToList();
-    private readonly int _maxTotalTrialsPerRun = engineOptions?.Value.MaxTotalTrialsPerRun ?? 250;
+    private readonly EvalEngineOptions _options = engineOptions?.Value ?? new EvalEngineOptions();
 
     public async Task<Result<EvalRunDto>> ExecuteRunAsync(
         TriggerEvalRunCommand command,
         int maxConcurrency = 5,
         CancellationToken cancellationToken = default)
     {
+        var prep = await ValidateAndPrepareAsync(command, _options.MaxTotalTrialsPerRun, cancellationToken);
+        if (prep.IsFailure)
+        {
+            return Result.Failure<EvalRunDto>(prep.Error);
+        }
+
+        var (dataset, run, llmClient, modelName, explicitJudgeModel) = prep.Value;
+        run.MarkRunning();
+        await evalRuns.AddAsync(run, cancellationToken);
+
+        return await ExecuteTrialsAndFinalizeAsync(
+            run,
+            dataset,
+            llmClient,
+            modelName,
+            explicitJudgeModel,
+            maxConcurrency,
+            isPersistedRun: false,
+            cancellationToken);
+    }
+
+    public async Task<Result<EvalRunDto>> EnqueueRunAsync(
+        TriggerEvalRunCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        if (jobQueue is null)
+        {
+            return Result.Failure<EvalRunDto>(
+                Error.Failure("EvalQueue.Unavailable", "Asynchronous evaluation queue is not configured."));
+        }
+
+        var prep = await ValidateAndPrepareAsync(command, _options.MaxTotalTrialsPerAsyncRun, cancellationToken);
+        if (prep.IsFailure)
+        {
+            return Result.Failure<EvalRunDto>(prep.Error);
+        }
+
+        var (_, run, _, _, _) = prep.Value;
+
+        // Persist Pending run strictly BEFORE enqueueing so workers never dequeue an uncommitted RunId.
+        await evalRuns.AddAsync(run, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        bool enqueued;
+        try
+        {
+            enqueued = await jobQueue.TryEnqueueAsync(
+                new EvalRunJob(run.Id, command, _options.MaxConcurrency),
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            run.TryMarkCancelled("Client disconnected before run could be enqueued.");
+            await SaveTerminalStateAsync();
+            throw;
+        }
+
+        if (!enqueued)
+        {
+            run.MarkFailed("Evaluation queue is at capacity. Retry shortly.");
+            await SaveTerminalStateAsync();
+            return Result.Failure<EvalRunDto>(
+                Error.Conflict("EvalQueue.CapacityReached", "Evaluation worker queue is currently at capacity. Please retry shortly."));
+        }
+
+        return Result.Success(ToDto(run));
+    }
+
+    public async Task<Result<EvalRunDto>> ExecutePersistedRunAsync(
+        Guid runId,
+        TriggerEvalRunCommand command,
+        int maxConcurrency = 5,
+        CancellationToken cancellationToken = default)
+    {
+        // Atomic conditional DB transition Pending -> Running eliminates TOCTOU race with CancelRunAsync.
+        var transitioned = await evalRuns.TryTransitionStatusAsync(
+            runId,
+            EvalRunStatus.Pending,
+            EvalRunStatus.Running,
+            cancellationToken: cancellationToken);
+
+        var run = await evalRuns.GetForUpdateAsync(runId, cancellationToken);
+        if (run is null)
+        {
+            return Result.Failure<EvalRunDto>(
+                Error.NotFound("EvalRun.NotFound", $"EvalRun '{runId}' was not found."));
+        }
+
+        if (!transitioned)
+        {
+            // Already cancelled/completed/running by another path; return current state without invoking LLMs.
+            return Result.Success(ToDto(run));
+        }
+
+        var dataset = await datasets.GetByIdWithCasesAsync(run.DatasetId, cancellationToken);
+        if (dataset is null || dataset.TestCases.Count == 0)
+        {
+            run.MarkFailed("Dataset was deleted or has no test cases.");
+            await SaveTerminalStateAsync();
+            return Result.Failure<EvalRunDto>(Error.NotFound("Dataset.NotFound", "Dataset is no longer available."));
+        }
+
+        var clientResult = llmClientFactory.Resolve(run.ModelName);
+        if (clientResult.IsFailure)
+        {
+            run.MarkFailed(clientResult.Error.Message);
+            await SaveTerminalStateAsync();
+            return Result.Failure<EvalRunDto>(clientResult.Error);
+        }
+
+        var explicitJudgeModel = command.JudgeModel?.Trim();
+        if (!string.IsNullOrWhiteSpace(explicitJudgeModel))
+        {
+            var judgeClientResult = llmClientFactory.Resolve(explicitJudgeModel);
+            if (judgeClientResult.IsFailure)
+            {
+                run.MarkFailed(judgeClientResult.Error.Message);
+                await SaveTerminalStateAsync();
+                return Result.Failure<EvalRunDto>(judgeClientResult.Error);
+            }
+        }
+
+        return await ExecuteTrialsAndFinalizeAsync(
+            run,
+            dataset,
+            clientResult.Value,
+            run.ModelName,
+            explicitJudgeModel,
+            maxConcurrency,
+            isPersistedRun: true,
+            cancellationToken);
+    }
+
+    public async Task<Result<EvalRunDto>> CancelRunAsync(
+        Guid runId,
+        CancellationToken cancellationToken = default)
+    {
+        var run = await evalRuns.GetByIdWithResultsAsync(runId, cancellationToken);
+        if (run is null)
+        {
+            return Result.Failure<EvalRunDto>(
+                Error.NotFound("EvalRun.NotFound", $"EvalRun '{runId}' was not found."));
+        }
+
+        if (run.Status == EvalRunStatus.Cancelled)
+        {
+            return Result.Success(ToDto(run));
+        }
+
+        if (run.Status is EvalRunStatus.Completed or EvalRunStatus.Failed)
+        {
+            return Result.Failure<EvalRunDto>(
+                Error.Conflict(
+                    "EvalRun.AlreadyTerminal",
+                    $"EvalRun '{runId}' is already in terminal status '{run.Status}' and cannot be cancelled."));
+        }
+
+        if (run.Status == EvalRunStatus.Pending)
+        {
+            var cancelledPending = await evalRuns.TryTransitionStatusAsync(
+                runId,
+                EvalRunStatus.Pending,
+                EvalRunStatus.Cancelled,
+                "Cancelled before execution started.",
+                DateTimeOffset.UtcNow,
+                cancellationToken);
+
+            cancellationRegistry?.TryCancel(runId);
+
+            if (cancelledPending)
+            {
+                var updated = await evalRuns.GetByIdWithResultsAsync(runId, cancellationToken);
+                return Result.Success(ToDto(updated ?? run));
+            }
+
+            // Narrow race: worker transitioned Pending -> Running just before our update. Fall through to Running handling.
+            run = await evalRuns.GetByIdWithResultsAsync(runId, cancellationToken) ?? run;
+            if (run.Status is EvalRunStatus.Completed or EvalRunStatus.Failed)
+            {
+                return Result.Failure<EvalRunDto>(
+                    Error.Conflict(
+                        "EvalRun.AlreadyTerminal",
+                        $"EvalRun '{runId}' finished with status '{run.Status}' before cancellation could be applied."));
+            }
+            if (run.Status == EvalRunStatus.Cancelled)
+            {
+                return Result.Success(ToDto(run));
+            }
+        }
+
+        // Running: signal active worker (single-writer transitions DB to Cancelled).
+        var signalled = cancellationRegistry?.TryCancel(runId) ?? false;
+        if (!signalled)
+        {
+            // Conditional atomic fallback ONLY if still Running in DB (never overwrites Completed/Failed!).
+            var cancelledOrphan = await evalRuns.TryTransitionStatusAsync(
+                runId,
+                EvalRunStatus.Running,
+                EvalRunStatus.Cancelled,
+                "Cancelled by user request.",
+                DateTimeOffset.UtcNow,
+                cancellationToken);
+
+            var latest = await evalRuns.GetByIdWithResultsAsync(runId, cancellationToken) ?? run;
+            if (!cancelledOrphan && latest.Status is EvalRunStatus.Completed or EvalRunStatus.Failed)
+            {
+                return Result.Failure<EvalRunDto>(
+                    Error.Conflict(
+                        "EvalRun.AlreadyTerminal",
+                        $"EvalRun '{runId}' finished with status '{latest.Status}' before cancellation could be applied."));
+            }
+
+            return Result.Success(ToDto(latest));
+        }
+
+        return Result.Success(ToDto(run));
+    }
+
+    private async Task<Result<(Dataset Dataset, EvalRun Run, ILlmClient Client, string ModelName, string? JudgeModel)>> ValidateAndPrepareAsync(
+        TriggerEvalRunCommand command,
+        int maxTotalTrials,
+        CancellationToken cancellationToken)
+    {
         var dataset = await datasets.GetByIdWithCasesAsync(command.DatasetId, cancellationToken);
         if (dataset is null)
         {
-            return Result.Failure<EvalRunDto>(
+            return Result.Failure<(Dataset, EvalRun, ILlmClient, string, string?)>(
                 Error.NotFound("Dataset.NotFound", $"Dataset '{command.DatasetId}' was not found."));
         }
 
         if (dataset.TestCases.Count == 0)
         {
-            return Result.Failure<EvalRunDto>(
+            return Result.Failure<(Dataset, EvalRun, ILlmClient, string, string?)>(
                 Error.Validation("Dataset.Empty", "Dataset must contain at least one test case."));
         }
 
@@ -51,22 +277,22 @@ public sealed class EvaluationService(
             temperature);
         if (runResult.IsFailure)
         {
-            return Result.Failure<EvalRunDto>(runResult.Error);
+            return Result.Failure<(Dataset, EvalRun, ILlmClient, string, string?)>(runResult.Error);
         }
 
         var totalScheduledTrials = (long)dataset.TestCases.Count * trialsPerCase;
-        if (totalScheduledTrials > _maxTotalTrialsPerRun)
+        if (totalScheduledTrials > maxTotalTrials)
         {
-            return Result.Failure<EvalRunDto>(
+            return Result.Failure<(Dataset, EvalRun, ILlmClient, string, string?)>(
                 Error.Validation(
                     "EvalRun.TrialBudgetExceeded",
-                    $"Scheduled trials ({dataset.TestCases.Count} cases x {trialsPerCase} trials = {totalScheduledTrials}) exceed the synchronous run cap of {_maxTotalTrialsPerRun}."));
+                    $"Scheduled trials ({dataset.TestCases.Count} cases x {trialsPerCase} trials = {totalScheduledTrials}) exceed the run cap of {maxTotalTrials}."));
         }
 
         var clientResult = llmClientFactory.Resolve(modelName);
         if (clientResult.IsFailure)
         {
-            return Result.Failure<EvalRunDto>(clientResult.Error);
+            return Result.Failure<(Dataset, EvalRun, ILlmClient, string, string?)>(clientResult.Error);
         }
 
         var explicitJudgeModel = command.JudgeModel?.Trim();
@@ -75,15 +301,23 @@ public sealed class EvaluationService(
             var judgeClientResult = llmClientFactory.Resolve(explicitJudgeModel);
             if (judgeClientResult.IsFailure)
             {
-                return Result.Failure<EvalRunDto>(judgeClientResult.Error);
+                return Result.Failure<(Dataset, EvalRun, ILlmClient, string, string?)>(judgeClientResult.Error);
             }
         }
 
-        var run = runResult.Value;
-        run.MarkRunning();
-        await evalRuns.AddAsync(run, cancellationToken);
+        return Result.Success((dataset, runResult.Value, clientResult.Value, modelName, explicitJudgeModel));
+    }
 
-        var llmClient = clientResult.Value;
+    private async Task<Result<EvalRunDto>> ExecuteTrialsAndFinalizeAsync(
+        EvalRun run,
+        Dataset dataset,
+        ILlmClient llmClient,
+        string modelName,
+        string? explicitJudgeModel,
+        int maxConcurrency,
+        bool isPersistedRun,
+        CancellationToken cancellationToken)
+    {
         var evaluationContext = new EvaluationContext(explicitJudgeModel);
         using var semaphore = new SemaphoreSlim(Math.Max(1, maxConcurrency));
         using var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -92,9 +326,8 @@ public sealed class EvaluationService(
         Exception? firstFault = null;
         try
         {
-            // Flatten (testCase, trialIndex) work items under the same bounded SemaphoreSlim
             var workItems = dataset.TestCases
-                .SelectMany(tc => Enumerable.Range(1, trialsPerCase).Select(trialIdx => (TestCase: tc, TrialIndex: trialIdx)))
+                .SelectMany(tc => Enumerable.Range(1, run.TrialsPerCase).Select(trialIdx => (TestCase: tc, TrialIndex: trialIdx)))
                 .ToList();
 
             var trialTasks = workItems.Select(async item =>
@@ -116,7 +349,6 @@ public sealed class EvaluationService(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
-                    // Capture first real fault (including HttpClient timeouts) before sibling cancellation masks it.
                     if (ex is not OperationCanceledException || !runCts.IsCancellationRequested)
                     {
                         Interlocked.CompareExchange(ref firstFault, ex, null);
@@ -131,6 +363,10 @@ public sealed class EvaluationService(
             });
 
             var completedTrials = await Task.WhenAll(trialTasks);
+
+            // Prevent a cancelled run from transitioning to Completed right after Task.WhenAll finishes.
+            cancellationToken.ThrowIfCancellationRequested();
+
             var trialsByCase = completedTrials
                 .GroupBy(x => x.Id)
                 .ToDictionary(
@@ -141,16 +377,44 @@ public sealed class EvaluationService(
                 .Select(tc => AggregateCaseTrials(run.Id, tc.Id, trialsByCase[tc.Id]))
                 .ToArray();
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (isPersistedRun)
+            {
+                var userCancelled = cancellationRegistry?.IsCancellationRequested(run.Id) ?? false;
+                if (userCancelled)
+                {
+                    run.TryMarkCancelled("Cancelled by user request.");
+                }
+                else
+                {
+                    run.MarkFailed("Worker shut down before evaluation completed.");
+                }
+
+                await SaveTerminalStateAsync();
+                return Result.Success(ToDto(run));
+            }
+
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             var rootFault = firstFault ?? ex;
-            var failureReason = rootFault.Message.Length > 500 ? rootFault.Message[..500] : rootFault.Message;
-            run.MarkFailed(failureReason);
-            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            var safeFailureReason = rootFault is HttpRequestException httpEx && httpEx.StatusCode is not null
+                ? $"LLM provider request failed with HTTP {(int)httpEx.StatusCode}."
+                : $"Evaluation execution failed ({rootFault.GetType().Name}).";
+            run.MarkFailed(safeFailureReason);
+            await SaveTerminalStateAsync();
             return Result.Failure<EvalRunDto>(
                 Error.Failure(
                     "EvalRun.ExecutionFailed",
                     "Evaluation run execution failed while calling the target LLM provider. Inspect server logs for details."));
+        }
+
+        if (isPersistedRun)
+        {
+            // Explicitly mark child EvalCaseResults as Added before Complete() (ValueGeneratedNever GUIDs).
+            await evalRuns.AddCaseResultsAsync(results, cancellationToken);
         }
 
         run.Complete(results);
@@ -159,12 +423,18 @@ public sealed class EvaluationService(
         return Result.Success(ToDto(run));
     }
 
+    private async Task SaveTerminalStateAsync()
+    {
+        using var saveCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await unitOfWork.SaveChangesAsync(saveCts.Token);
+    }
+
     private async Task<EvalTrialResultDto> ExecuteSingleTrialAsync(
         ILlmClient llmClient,
         string modelName,
         string systemPrompt,
         double temperature,
-        EvalDiff.Domain.Datasets.TestCase testCase,
+        TestCase testCase,
         int trialIndex,
         EvaluationContext evaluationContext,
         CancellationToken cancellationToken)
@@ -252,10 +522,7 @@ public sealed class EvaluationService(
         var passedTrials = trials.Count(t => t.Passed);
         var allPassed = passedTrials == trialCount;
 
-        // Surface the first failing trial so Trace Inspector & Data Flywheel immediately inspect the defect on flaky cases.
         var representative = trials.FirstOrDefault(t => !t.Passed) ?? trials[0];
-
-        // Mean single-trial latency keeps P95 comparable across k=1 and k>1; tokens & cost are exact sums across all trials.
         var meanLatencyMs = (long)Math.Round(trials.Average(t => (double)t.LatencyMs), MidpointRounding.AwayFromZero);
         var totalInputTokens = trials.Sum(t => t.InputTokens);
         var totalOutputTokens = trials.Sum(t => t.OutputTokens);
@@ -312,7 +579,8 @@ public sealed class EvaluationService(
                 r.Temperature,
                 r.PassAtKRate,
                 r.PassAllKRate,
-                r.FlakyCaseCount))
+                r.FlakyCaseCount,
+                r.FailureReason))
             .ToList();
     }
 
@@ -348,9 +616,10 @@ public sealed class EvaluationService(
             run.Temperature,
             run.PassAtKRate,
             run.PassAllKRate,
-            run.FlakyCaseCount);
+            run.FlakyCaseCount,
+            run.FailureReason);
 
-    private static string ResolveEvaluatorTraceInput(string evaluatorName, EvalDiff.Domain.Datasets.TestCase testCase) =>
+    private static string ResolveEvaluatorTraceInput(string evaluatorName, TestCase testCase) =>
         evaluatorName switch
         {
             "LlmJudge" => Summarize(testCase.ExpectedContext ?? string.Empty, 180),
@@ -359,7 +628,7 @@ public sealed class EvaluationService(
             _ => Summarize(testCase.ExpectedOutput ?? testCase.ExpectedContext ?? evaluatorName, 120)
         };
 
-    private static string BuildPromptPrepSummary(string? systemPrompt, EvalDiff.Domain.Datasets.TestCase testCase)
+    private static string BuildPromptPrepSummary(string? systemPrompt, TestCase testCase)
     {
         var flags = new List<string> { $"SystemPrompt ({systemPrompt?.Length ?? 0} chars)" };
         if (testCase.RequireValidJson) flags.Add("ValidJson");

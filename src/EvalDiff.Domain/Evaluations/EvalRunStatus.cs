@@ -5,5 +5,6 @@ public enum EvalRunStatus
     Pending,
     Running,
     Completed,
-    Failed
+    Failed,
+    Cancelled
 }

@@ -95,11 +95,17 @@ public sealed class EvalRun : BaseEntity
             return Result.Failure<EvalRun>(Error.Validation("EvalRun.PromptVersionTooLong", "PromptVersion must not exceed 100 characters."));
         }
 
+        var safeSystemPrompt = systemPrompt ?? string.Empty;
+        if (safeSystemPrompt.Length > 32_000)
+        {
+            return Result.Failure<EvalRun>(Error.Validation("EvalRun.SystemPromptTooLong", "SystemPrompt must not exceed 32,000 characters."));
+        }
+
         return Result.Success(new EvalRun(
             datasetId,
             trimmedModel,
             trimmedVersion,
-            systemPrompt ?? string.Empty,
+            safeSystemPrompt,
             trialsPerCase,
             Math.Round(temperature, 4)));
     }
@@ -108,6 +114,33 @@ public sealed class EvalRun : BaseEntity
     {
         Status = EvalRunStatus.Running;
         Touch();
+    }
+
+    public bool TryMarkRunning()
+    {
+        if (Status != EvalRunStatus.Pending)
+        {
+            return false;
+        }
+
+        Status = EvalRunStatus.Running;
+        Touch();
+        return true;
+    }
+
+    public bool TryMarkCancelled(string? reason = null)
+    {
+        if (Status is EvalRunStatus.Completed or EvalRunStatus.Failed or EvalRunStatus.Cancelled)
+        {
+            return false;
+        }
+
+        var trimmed = string.IsNullOrWhiteSpace(reason) ? "Cancelled by user request." : reason.Trim();
+        Status = EvalRunStatus.Cancelled;
+        FailureReason = trimmed.Length > 500 ? trimmed[..500] : trimmed;
+        CompletedAt = DateTimeOffset.UtcNow;
+        Touch();
+        return true;
     }
 
     public void Complete(IEnumerable<EvalCaseResult> caseResults)

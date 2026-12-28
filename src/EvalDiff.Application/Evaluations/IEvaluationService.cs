@@ -9,6 +9,20 @@ public interface IEvaluationService
         int maxConcurrency = 5,
         CancellationToken cancellationToken = default);
 
+    Task<Result<EvalRunDto>> EnqueueRunAsync(
+        TriggerEvalRunCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<EvalRunDto>> ExecutePersistedRunAsync(
+        Guid runId,
+        TriggerEvalRunCommand command,
+        int maxConcurrency = 5,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<EvalRunDto>> CancelRunAsync(
+        Guid runId,
+        CancellationToken cancellationToken = default);
+
     Task<Result<EvalRunDto>> GetRunByIdAsync(
         Guid runId,
         CancellationToken cancellationToken = default);
