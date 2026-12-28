@@ -4,6 +4,7 @@ using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Application.Providers;
 using EvalDiff.Application.Security;
+using EvalDiff.Application.Telemetry;
 using EvalDiff.Infrastructure.Dispatch;
 using EvalDiff.Infrastructure.Persistence;
 using EvalDiff.Infrastructure.Persistence.Repositories;
@@ -11,10 +12,13 @@ using EvalDiff.Infrastructure.Providers;
 using EvalDiff.Infrastructure.Providers.Bedrock;
 using EvalDiff.Infrastructure.Providers.Gemini;
 using EvalDiff.Infrastructure.Providers.OpenAI;
+using EvalDiff.Infrastructure.Providers.RateLimiting;
+using EvalDiff.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Options;
 using Polly;
 
 namespace EvalDiff.Infrastructure;
@@ -32,6 +36,11 @@ public static class DependencyInjection
 
         services.AddOptions<LlmJudgeOptions>()
             .Bind(configuration.GetSection(LlmJudgeOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<LlmRateLimitOptions>()
+            .Bind(configuration.GetSection(LlmRateLimitOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
@@ -61,6 +70,13 @@ public static class DependencyInjection
         services.AddScoped<IRedTeamRunRepository, RedTeamRunRepository>();
         services.AddScoped<IJudgeCalibrationRunRepository, JudgeCalibrationRunRepository>();
 
+        // OpenTelemetry GenAI Semantic Conventions + live ring-buffer collector (eagerly activated via GenAiTelemetry)
+        services.AddSingleton<IGenAiTelemetryCollector, GenAiTelemetryCollector>();
+        services.AddSingleton<GenAiTelemetry>();
+
+        // Per-provider Dual Token-Bucket Rate Limiter (RPM + TPM)
+        services.AddSingleton<ILlmRateLimiter, TokenBucketLlmRateLimiter>();
+
         services.AddTransient<AwsSigV4DelegatingHandler>();
 
         var geminiTimeout = ClampTimeout(configuration.GetValue<int?>($"{GeminiOptions.SectionName}:AttemptTimeoutSeconds"));
@@ -79,7 +95,20 @@ public static class DependencyInjection
         services.AddSingleton<ILlmClient, BedrockLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
-        services.AddScoped<IRunDispatcher, InMemoryRunDispatcher>();
+        // Pluggable async worker queue + cancellation registry + hosted worker
+        services.AddSingleton<IEvalJobQueue, ChannelEvalJobQueue>();
+        services.AddSingleton<IEvalRunCancellationRegistry, EvalRunCancellationRegistry>();
+        services.AddHostedService<EvalRunBackgroundWorker>();
+
+        services.AddScoped<InMemoryRunDispatcher>();
+        services.AddScoped<QueuedRunDispatcher>();
+        services.AddScoped<IRunDispatcher>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<EvalEngineOptions>>().Value;
+            return opts.ExecutionMode == EvalExecutionMode.Async
+                ? sp.GetRequiredService<QueuedRunDispatcher>()
+                : sp.GetRequiredService<InMemoryRunDispatcher>();
+        });
 
         return services;
     }

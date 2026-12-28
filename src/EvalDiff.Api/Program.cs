@@ -1,6 +1,7 @@
 using EvalDiff.Api.Endpoints;
 using EvalDiff.Api.Middleware;
 using EvalDiff.Application;
+using EvalDiff.Application.Telemetry;
 using EvalDiff.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +22,9 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+// Eagerly attach the OpenTelemetry GenAI ActivityListener at host boot so request #1 is always captured.
+_ = app.Services.GetRequiredService<IGenAiTelemetryCollector>();
 
 app.UseExceptionHandler();
 
