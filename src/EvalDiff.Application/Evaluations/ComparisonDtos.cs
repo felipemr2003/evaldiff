@@ -4,7 +4,9 @@ public sealed record ReleaseGatePolicy(
     double MaxPassRateDrop = 0.05,
     int MaxRegressions = 0,
     double? MaxP95LatencyIncreasePct = null,
-    decimal? MaxCostIncreasePct = null);
+    decimal? MaxCostIncreasePct = null,
+    int? MaxFlakyCases = null,
+    double? MinPassAllKRate = null);
 
 public sealed record ReleaseGateEvaluationDto(
     bool Passed,
@@ -34,7 +36,10 @@ public sealed record CaseDiffDto(
     decimal? BaselineCostUsd,
     decimal? CandidateCostUsd,
     string? BaselineVerdictsJson,
-    string? CandidateVerdictsJson);
+    string? CandidateVerdictsJson,
+    double? BaselineTrialPassRate = null,
+    double? CandidateTrialPassRate = null,
+    bool? CandidateIsFlaky = null);
 
 public sealed record RunComparisonDto(
     Guid DatasetId,
@@ -55,4 +60,7 @@ public sealed record RunComparisonDto(
     ReleaseGateEvaluationDto Gate,
     IReadOnlyList<CaseDiffDto> Regressions,
     IReadOnlyList<CaseDiffDto> Improvements,
-    IReadOnlyList<CaseDiffDto> AllCases);
+    IReadOnlyList<CaseDiffDto> AllCases,
+    double PassAllKDelta = 0.0,
+    double PassAtKDelta = 0.0,
+    int CandidateFlakyCaseCount = 0);
