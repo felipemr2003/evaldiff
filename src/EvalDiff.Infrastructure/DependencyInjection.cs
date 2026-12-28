@@ -1,11 +1,14 @@
 using EvalDiff.Application.Calibration;
 using EvalDiff.Application.Common.Abstractions;
 using EvalDiff.Application.Datasets;
+using EvalDiff.Application.Embeddings;
 using EvalDiff.Application.Evaluations;
+using EvalDiff.Application.Evaluations.Evaluators;
 using EvalDiff.Application.Providers;
 using EvalDiff.Application.Security;
 using EvalDiff.Application.Telemetry;
 using EvalDiff.Infrastructure.Dispatch;
+using EvalDiff.Infrastructure.Embeddings;
 using EvalDiff.Infrastructure.Persistence;
 using EvalDiff.Infrastructure.Persistence.Repositories;
 using EvalDiff.Infrastructure.Providers;
@@ -36,6 +39,16 @@ public static class DependencyInjection
 
         services.AddOptions<LlmJudgeOptions>()
             .Bind(configuration.GetSection(LlmJudgeOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<SemanticSimilarityOptions>()
+            .Bind(configuration.GetSection(SemanticSimilarityOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<EmbeddingOptions>()
+            .Bind(configuration.GetSection(EmbeddingOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
@@ -95,6 +108,19 @@ public static class DependencyInjection
         services.AddSingleton<ILlmClient, BedrockLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
+        // Pluggable Embedding provider (LocalHash $0 default; switches to Gemini text-embedding-004 when opted in + key configured)
+        services.AddSingleton<HashEmbeddingClient>();
+        services.AddSingleton<GeminiEmbeddingClient>();
+        services.AddSingleton<IEmbeddingClient>(sp =>
+        {
+            var embOpts = sp.GetRequiredService<IOptions<EmbeddingOptions>>().Value;
+            var gemOpts = sp.GetRequiredService<IOptions<GeminiOptions>>().Value;
+            return string.Equals(embOpts.Provider, "Gemini", StringComparison.OrdinalIgnoreCase) &&
+                   !string.IsNullOrWhiteSpace(gemOpts.ApiKey)
+                ? sp.GetRequiredService<GeminiEmbeddingClient>()
+                : sp.GetRequiredService<HashEmbeddingClient>();
+        });
+
         // Pluggable async worker queue + cancellation registry + hosted worker
         services.AddSingleton<IEvalJobQueue, ChannelEvalJobQueue>();
         services.AddSingleton<IEvalRunCancellationRegistry, EvalRunCancellationRegistry>();
@@ -121,7 +147,12 @@ public static class DependencyInjection
         string clientName,
         int attemptTimeoutSeconds)
     {
-        var builder = services.AddHttpClient(clientName);
+        var builder = services.AddHttpClient(clientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                // Prevent custom API key headers (x-goog-api-key, Authorization) from leaking on cross-host redirects.
+                AllowAutoRedirect = false
+            });
         builder.AddStandardResilienceHandler(resilience =>
         {
             resilience.Retry.MaxRetryAttempts = 2; // 3 total attempts

@@ -27,6 +27,7 @@ return command switch
     "gate" => await RunCompareOrGateAsync(args[1..], enforceGate: true),
     "redteam" => await RedTeamCommand.ExecuteAsync(args[1..]),
     "calibrate" => await CalibrateCommand.ExecuteAsync(args[1..]),
+    "rag" => await RagCommand.ExecuteAsync(args[1..]),
     "--help" or "-h" or "help" => PrintUsage(),
     _ => PrintUnknownCommand(command)
 };
@@ -44,6 +45,7 @@ static int PrintUsage()
     AnsiConsole.MarkupLine("  evaldiff redteam   --demo | --demo-vulnerable   [grey](zero-cost OWASP Red Teaming demonstration)[/]");
     AnsiConsole.MarkupLine("  evaldiff calibrate --judge-model <name> [[--api-url http://localhost:5026]] [[--min-kappa 0.70]]");
     AnsiConsole.MarkupLine("  evaldiff calibrate --demo | --demo-uncalibrated [grey](zero-cost Cohen's Kappa judge calibration)[/]");
+    AnsiConsole.MarkupLine("  evaldiff rag       --demo | --demo-degraded     [grey](zero-cost Hybrid RRF RAG & root-cause gate)[/]");
     return 0;
 }
 

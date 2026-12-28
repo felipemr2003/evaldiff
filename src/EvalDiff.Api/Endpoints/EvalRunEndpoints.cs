@@ -43,6 +43,12 @@ public sealed class EvalRunEndpoints : IEndpointModule
             .WithName("GetEvalRunById")
             .Produces<EvalRunDto>(StatusCodes.Status200OK)
             .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
+
+        group.MapGet("/{runId:guid}/clusters", GetFailureClustersAsync)
+            .WithName("GetEvalRunFailureClusters")
+            .Produces<FailureClusteringReportDto>(StatusCodes.Status200OK)
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
     }
 
     private static async Task<IResult> TriggerAsync(
@@ -121,6 +127,21 @@ public sealed class EvalRunEndpoints : IEndpointModule
         CancellationToken cancellationToken)
     {
         var result = await evaluationService.GetRunByIdAsync(runId, cancellationToken);
+        return result.IsFailure
+            ? result.ToProblemDetails()
+            : Results.Ok(result.Value);
+    }
+
+    private static async Task<IResult> GetFailureClustersAsync(
+        Guid runId,
+        double? similarityThreshold,
+        IFailureClusteringService clusteringService,
+        CancellationToken cancellationToken)
+    {
+        var result = await clusteringService.ClusterRunFailuresAsync(
+            runId,
+            similarityThreshold ?? 0.45,
+            cancellationToken);
         return result.IsFailure
             ? result.ToProblemDetails()
             : Results.Ok(result.Value);

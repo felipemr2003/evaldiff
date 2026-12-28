@@ -9,7 +9,8 @@ public sealed record EvalVerdict(
     decimal CostUsd = 0m);
 
 public sealed record EvaluationContext(
-    string? JudgeModel = null);
+    string? JudgeModel = null,
+    double? SemanticSimilarityThreshold = null);
 
 public sealed record TriggerEvalRunCommand(
     Guid DatasetId,
