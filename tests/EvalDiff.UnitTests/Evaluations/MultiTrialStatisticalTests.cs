@@ -180,9 +180,13 @@ public sealed class MultiTrialStatisticalTests
     {
         public Task AddAsync(EvalRun run, CancellationToken ct = default) => Task.CompletedTask;
         public Task<EvalRun?> GetByIdWithResultsAsync(Guid id, CancellationToken ct = default) => Task.FromResult<EvalRun?>(null);
-        public Task<EvalCaseResult?> GetCaseResultByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<EvalCaseResult?>(null);
+        public Task<EvalRun?> GetForUpdateAsync(Guid id, CancellationToken ct = default) => Task.FromResult<EvalRun?>(null);
+        public Task<EvalCaseResult?> GetCaseResultByIdAsync(Guid caseResultId, CancellationToken ct = default) => Task.FromResult<EvalCaseResult?>(null);
         public Task<IReadOnlyList<EvalRun>> ListByDatasetAsync(Guid datasetId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<EvalRun>>([]);
+        public Task AddCaseResultsAsync(IEnumerable<EvalCaseResult> results, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> TryTransitionStatusAsync(Guid id, EvalRunStatus expectedStatus, EvalRunStatus newStatus, string? failureReason = null, DateTimeOffset? completedAt = null, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<int> MarkOrphanedRunsAsFailedAsync(bool includePending, DateTimeOffset createdBeforeUtc, string reason, CancellationToken ct = default) => Task.FromResult(0);
     }
 
     private sealed class NoOpUnitOfWork : IUnitOfWork
