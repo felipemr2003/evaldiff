@@ -27,6 +27,23 @@ public sealed class EvalCaseResultConfiguration : IEntityTypeConfiguration<EvalC
             .HasDefaultValueSql("'[]'::jsonb")
             .IsRequired();
 
+        builder.Property(r => r.TrialCount)
+            .HasDefaultValue(1);
+
+        builder.Property(r => r.PassedTrials)
+            .HasDefaultValue(0);
+
+        builder.Property(r => r.TrialPassRate)
+            .HasDefaultValue(0.0);
+
+        builder.Property(r => r.IsFlaky)
+            .HasDefaultValue(false);
+
+        builder.Property(r => r.TrialsJson)
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'[]'::jsonb")
+            .IsRequired();
+
         builder.HasIndex(r => r.EvalRunId);
         builder.HasIndex(r => r.TestCaseId);
     }

@@ -22,6 +22,96 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("EvalDiff.Domain.Calibration.JudgeCalibrationRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgreementBand")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<double>("CohensKappa")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DatasetName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<double>("ExpectedAgreement")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("F1Score")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("FalseNegatives")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FalsePositives")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDegenerateDistribution")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("JudgeModel")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<double>("MinKappaThreshold")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("ObservedAgreement")
+                        .HasColumnType("double precision");
+
+                    b.Property<long>("P95LatencyMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("PassedCalibrationGate")
+                        .HasColumnType("boolean");
+
+                    b.Property<double>("Precision")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Recall")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("SamplesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<decimal>("TotalCostUsd")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<int>("TotalSamples")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TrueNegatives")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TruePositives")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("JudgeModel", "CreatedAt");
+
+                    b.ToTable("judge_calibration_runs", (string)null);
+                });
+
             modelBuilder.Entity("EvalDiff.Domain.Datasets.Dataset", b =>
                 {
                     b.Property<Guid>("Id")
@@ -104,6 +194,11 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                     b.Property<int>("InputTokens")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsFlaky")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<long>("LatencyMs")
                         .HasColumnType("bigint");
 
@@ -113,10 +208,31 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Passed")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("PassedTrials")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<Guid>("TestCaseId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("TraceJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<int>("TrialCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<double>("TrialPassRate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(0.0);
+
+                    b.Property<string>("TrialsJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("jsonb")
@@ -155,6 +271,11 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                     b.Property<string>("FailureReason")
                         .HasColumnType("text");
 
+                    b.Property<int>("FlakyCaseCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("ModelName")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -162,6 +283,16 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("P95LatencyMs")
                         .HasColumnType("bigint");
+
+                    b.Property<double>("PassAllKRate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(0.0);
+
+                    b.Property<double>("PassAtKRate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(0.0);
 
                     b.Property<double>("PassRate")
                         .HasColumnType("double precision");
@@ -180,9 +311,19 @@ namespace EvalDiff.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<double>("Temperature")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(0.0);
+
                     b.Property<decimal>("TotalCostUsd")
                         .HasPrecision(18, 8)
                         .HasColumnType("numeric(18,8)");
+
+                    b.Property<int>("TrialsPerCase")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

@@ -1,3 +1,4 @@
+using EvalDiff.Application.Calibration;
 using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
 using EvalDiff.Application.Evaluations.Evaluators;
@@ -17,6 +18,7 @@ public static class DependencyInjection
         services.AddScoped<IRunComparisonService, RunComparisonService>();
         services.AddScoped<IRedTeamService, RedTeamService>();
         services.AddScoped<IFlywheelService, FlywheelService>();
+        services.AddScoped<ICalibrationService, CalibrationService>();
 
         services.AddSingleton<IEvaluator, ValidJsonEvaluator>();
         services.AddSingleton<IEvaluator, ContainsExpectedEvaluator>();

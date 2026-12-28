@@ -28,6 +28,21 @@ public sealed class EvalRunConfiguration : IEntityTypeConfiguration<EvalRun>
         builder.Property(r => r.TotalCostUsd)
             .HasPrecision(18, 8);
 
+        builder.Property(r => r.TrialsPerCase)
+            .HasDefaultValue(1);
+
+        builder.Property(r => r.Temperature)
+            .HasDefaultValue(0.0);
+
+        builder.Property(r => r.PassAtKRate)
+            .HasDefaultValue(0.0);
+
+        builder.Property(r => r.PassAllKRate)
+            .HasDefaultValue(0.0);
+
+        builder.Property(r => r.FlakyCaseCount)
+            .HasDefaultValue(0);
+
         builder.HasMany(r => r.Results)
             .WithOne()
             .HasForeignKey(res => res.EvalRunId)

@@ -1,4 +1,5 @@
 using EvalDiff.Application.Common.Abstractions;
+using EvalDiff.Domain.Calibration;
 using EvalDiff.Domain.Datasets;
 using EvalDiff.Domain.Evaluations;
 using EvalDiff.Domain.Security;
@@ -15,6 +16,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<EvalCaseResult> EvalCaseResults => Set<EvalCaseResult>();
     public DbSet<RedTeamRun> RedTeamRuns => Set<RedTeamRun>();
     public DbSet<RedTeamAttempt> RedTeamAttempts => Set<RedTeamAttempt>();
+    public DbSet<JudgeCalibrationRun> JudgeCalibrationRuns => Set<JudgeCalibrationRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
