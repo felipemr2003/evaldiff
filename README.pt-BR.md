@@ -6,7 +6,7 @@
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
-![xUnit](https://img.shields.io/badge/Tests-145%20passing%20(%240%20CI)-16A34A)
+![xUnit](https://img.shields.io/badge/Tests-149%20passing%20(%240%20CI)-16A34A)
 
 *(English version: [README.md](README.md))*
 
@@ -24,7 +24,7 @@ O **EvalDiff** traz o rigor de engenharia de software enterprise para sistemas b
 
 ---
 
-## Principais Capacidades Implementadas (V1 + V2 ✅ + V3.1 em Produção)
+## Principais Capacidades Implementadas (V1 + V2 ✅ + V3.1 & V3.2 em Produção)
 
 | Módulo | O que entrega na prática |
 | :--- | :--- |
@@ -34,8 +34,9 @@ O **EvalDiff** traz o rigor de engenharia de software enterprise para sistemas b
 | **Multi-Provider Enterprise (Gemini, OpenAI & Amazon Bedrock)** | Arquitetura *Strategy/Factory* (`ILlmClient` / `ILlmClientFactory`) com **`GeminiLlmClient`**, **`OpenAiLlmClient`** (Chat Completions, `o1`/`o3`/`o4`, `json_object` guard) e **`BedrockLlmClient`** (Converse API, assinador puro .NET 10 **AWS SigV4** + Bearer dual auth, **Bedrock Guardrails**), todos com **Polly v8**, `ModelPricingCatalog` e descoberta via `GET /api/v1/providers`. |
 | **Automated Red Teaming (OWASP LLM Top 10)** | Executa 10 vetores curados em 3 categorias (**LLM01**, **LLM07**, **LLM09**), injeta *Canary Token* aleatório com hash `sha256:` em repouso e calcula o **ASR (*Attack Success Rate*)**. |
 | **Trace Inspector & Data Flywheel** | Árvore passo a passo de execução (`TraceJson` em `jsonb`) e promoção de falhas ou ataques OWASP em **1 clique** para cenários permanentes de regressão (`/api/v1/flywheel/*`). |
-| **Release Gate CLI + GitHub Actions CI** | `EvalDiff.Cli` (`Spectre.Console`) com comandos `seed`, `demo`, `compare`, `gate`, `redteam` e **`calibrate`**, retornando **`exit code 1`** em regressão, `ASR > limite` ou juiz descalibrado (`κ < gate`). Esteira ativa no GitHub Actions com **145 testes a $0** e Angular 22 strict build. |
-| **Workbench Web (Angular 22)** | Interface Standalone + Signals + `OnPush` (WCAG 2.1 AA) com 6 visões focadas (**Avaliar**, **Comparar A/B**, **Segurança Red Team**, **Calibração Kappa**, **Cenários**, **Histórico**) e **Drawer de Raio-X da Arquitetura ao Vivo**. |
+| **Workers Assíncronos, Token-Bucket & OpenTelemetry GenAI (V3.2)** | Execução assíncrona (`POST /api/v1/runs/async` → `202 Accepted` + `Location` + cancelamento `/cancel`) via `IEvalJobQueue` (`ChannelEvalJobQueue` plugável para Redis/RabbitMQ) e `EvalRunBackgroundWorker` com recuperação de órfãos; **Dual Token-Bucket (RPM + TPM)** por provedor; e instrumentação **OpenTelemetry GenAI (`gen_ai.*`)** com `ActivitySource`/`Meter`, buffer circular zero-PII (`GET /api/v1/telemetry/summary`) e painel ao vivo no Angular 22. |
+| **Release Gate CLI + GitHub Actions CI** | `EvalDiff.Cli` (`Spectre.Console`) com comandos `seed`, `demo`, `compare`, `gate`, `redteam` e **`calibrate`**, retornando **`exit code 1`** em regressão, `ASR > limite` ou juiz descalibrado (`κ < gate`). Esteira ativa no GitHub Actions com **149 testes a $0** e Angular 22 strict build. |
+| **Workbench Web (Angular 22)** | Interface Standalone + Signals + `OnPush` (WCAG 2.1 AA) com 7 visões focadas (**Avaliar**, **Comparar A/B**, **Segurança Red Team**, **Calibração Kappa**, **Telemetria OTel**, **Cenários**, **Histórico**) e **Drawer de Raio-X da Arquitetura ao Vivo**. |
 
 ---
 
@@ -65,7 +66,7 @@ src/
 frontend/                    # Angular 22 Standalone + Signals (Avaliar, Comparar A/B, Red Team, Cenários, Histórico, Raio-X)
 samples/                     # Suíte realista de 15 cenários de Suporte/RAG (support-agent-suite.json)
 tests/
-└── EvalDiff.UnitTests       # 145 testes xUnit ($0 no CI) + ArchitectureTests validando fronteiras de camadas
+└── EvalDiff.UnitTests       # 149 testes xUnit ($0 no CI) + ArchitectureTests validando fronteiras de camadas
 ```
 
 ---
@@ -79,7 +80,10 @@ tests/
 | `GET` | `/api/v1/datasets/{id}` | Detalhes do Dataset + seus `TestCases` |
 | `POST` | `/api/v1/datasets/{id}/cases` | Adiciona cenário (`Input`, `ExpectedOutput`, `ExpectedContext`, `RequireValidJson`) |
 | `GET` | `/api/v1/datasets/{id}/runs` | Histórico de execuções de um Dataset |
-| `POST` | `/api/v1/runs` | Dispara avaliação paralela (`SemaphoreSlim`) com `ValidJson`, `ContainsExpected` e `LlmJudge` |
+| `POST` | `/api/v1/runs` | Dispara avaliação paralela (`SemaphoreSlim`) com `ValidJson`, `ContainsExpected`, `LlmJudge` e `pass@k` (`201 Created` em Sync ou `202 Accepted` em Async) |
+| `POST` | `/api/v1/runs/async` | Enfileira avaliação no Background Worker (`HTTP 202 Accepted` + header `Location`, até 1.000 trials) |
+| `POST` | `/api/v1/runs/{runId}/cancel` | Cancela uma execução `Pending` ou `Running` com transição atômica |
+| `GET` | `/api/v1/telemetry/summary` | Telemetria ao vivo: fila de workers, Dual Token-Bucket (RPM/TPM) e últimos 50 spans OpenTelemetry GenAI (`gen_ai.*`, zero PII) |
 | `GET` | `/api/v1/runs/{runId}` | Detalhes de uma execução e vereditos (`jsonb`) |
 | `GET` | `/api/v1/runs/compare` | Comparação A/B (`baselineId` vs `candidateId`) + deltas FinOps + avaliação de Release Gate |
 | `GET` | `/api/v1/providers` | Catálogo dinâmico de provedores (Fake, Gemini, OpenAI, Amazon Bedrock), status de configuração e tabela FinOps (USD / 1M tokens) |

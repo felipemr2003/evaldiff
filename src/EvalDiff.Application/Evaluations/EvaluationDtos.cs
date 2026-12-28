@@ -75,7 +75,8 @@ public sealed record EvalRunSummaryDto(
     double Temperature = 0.0,
     double PassAtKRate = 0.0,
     double PassAllKRate = 0.0,
-    int FlakyCaseCount = 0);
+    int FlakyCaseCount = 0,
+    string? FailureReason = null);
 
 public sealed record EvalRunDto(
     Guid Id,
@@ -93,4 +94,5 @@ public sealed record EvalRunDto(
     double Temperature = 0.0,
     double PassAtKRate = 0.0,
     double PassAllKRate = 0.0,
-    int FlakyCaseCount = 0);
+    int FlakyCaseCount = 0,
+    string? FailureReason = null);

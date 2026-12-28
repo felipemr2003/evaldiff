@@ -248,6 +248,8 @@ public sealed class RunComparisonServiceTests
         private readonly List<EvalRun> _items = [.. seed];
         public Task<EvalRun?> GetByIdWithResultsAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult(_items.FirstOrDefault(r => r.Id == id));
+        public Task<EvalRun?> GetForUpdateAsync(Guid id, CancellationToken ct = default) =>
+            Task.FromResult(_items.FirstOrDefault(r => r.Id == id));
         public Task<EvalCaseResult?> GetCaseResultByIdAsync(Guid caseResultId, CancellationToken ct = default) =>
             Task.FromResult(_items.SelectMany(r => r.Results).FirstOrDefault(c => c.Id == caseResultId));
         public Task<IReadOnlyList<EvalRun>> ListByDatasetAsync(Guid datasetId, CancellationToken ct = default) =>
@@ -257,5 +259,11 @@ public sealed class RunComparisonServiceTests
             _items.Add(evalRun);
             return Task.CompletedTask;
         }
+        public Task AddCaseResultsAsync(IEnumerable<EvalCaseResult> results, CancellationToken ct = default) =>
+            Task.CompletedTask;
+        public Task<bool> TryTransitionStatusAsync(Guid id, EvalRunStatus expectedStatus, EvalRunStatus newStatus, string? failureReason = null, DateTimeOffset? completedAt = null, CancellationToken ct = default) =>
+            Task.FromResult(true);
+        public Task<int> MarkOrphanedRunsAsFailedAsync(bool includePending, DateTimeOffset createdBeforeUtc, string reason, CancellationToken ct = default) =>
+            Task.FromResult(0);
     }
 }

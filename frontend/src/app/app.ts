@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   DatasetDetailDto,
@@ -25,10 +25,11 @@ import { CalibrationComponent } from './features/calibration/calibration.compone
 import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.component';
 import { RedTeamComponent } from './features/red-team/red-team.component';
 import { RunCompareComponent } from './features/run-compare/run-compare.component';
+import { TelemetryComponent } from './features/telemetry/telemetry.component';
 import { ModalDialogComponent } from './shared/modal-dialog.component';
 import { TraceTreeComponent } from './shared/trace-tree.component';
 
-type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'calibration' | 'cases' | 'history';
+type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'calibration' | 'telemetry' | 'cases' | 'history';
 
 interface ResultViewModel {
   id: string;
@@ -57,7 +58,8 @@ interface ResultViewModel {
 }
 
 const PASS_RATE_GATE = 0.9;
-const MAX_TOTAL_TRIALS_PER_RUN = 250;
+const MAX_TOTAL_TRIALS_PER_SYNC_RUN = 250;
+const MAX_TOTAL_TRIALS_PER_ASYNC_RUN = 1000;
 
 @Component({
   selector: 'app-root',
@@ -69,18 +71,21 @@ const MAX_TOTAL_TRIALS_PER_RUN = 250;
     RunCompareComponent,
     RedTeamComponent,
     CalibrationComponent,
+    TelemetryComponent,
     ModalDialogComponent,
     TraceTreeComponent
   ],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   private readonly api = inject(EvalDiffApiService);
   readonly xray = inject(PipelineXrayService);
 
   private datasetLoadSeq = 0;
   private runLoadSeq = 0;
+  private asyncPollTimer: ReturnType<typeof setTimeout> | null = null;
+  private asyncPollToken = 0;
 
   readonly passRateGate = PASS_RATE_GATE;
   readonly activeView = signal<ActiveView>('evaluate');
@@ -100,6 +105,8 @@ export class App implements OnInit {
   readonly isSavingDataset = signal(false);
   readonly isSavingCase = signal(false);
   readonly isRunningEval = signal(false);
+  readonly isEnqueuingAsync = signal(false);
+  readonly isCancellingRun = signal(false);
 
   readonly errorBanner = signal<string | null>(null);
   readonly successBanner = signal<string | null>(null);
@@ -148,14 +155,19 @@ export class App implements OnInit {
     { value: 10, label: 'k = 10 (Stress máximo)' }
   ];
 
-  readonly maxTotalTrialsPerRun = MAX_TOTAL_TRIALS_PER_RUN;
+  readonly maxTotalTrialsPerSyncRun = MAX_TOTAL_TRIALS_PER_SYNC_RUN;
+  readonly maxTotalTrialsPerAsyncRun = MAX_TOTAL_TRIALS_PER_ASYNC_RUN;
 
   readonly estimatedTotalCalls = computed(
     () => (this.selectedDataset()?.testCases.length ?? 0) * this.trialsPerCase()
   );
 
-  readonly exceedsTrialBudget = computed(
-    () => this.estimatedTotalCalls() > MAX_TOTAL_TRIALS_PER_RUN
+  readonly exceedsSyncTrialBudget = computed(
+    () => this.estimatedTotalCalls() > MAX_TOTAL_TRIALS_PER_SYNC_RUN
+  );
+
+  readonly exceedsAsyncTrialBudget = computed(
+    () => this.estimatedTotalCalls() > MAX_TOTAL_TRIALS_PER_ASYNC_RUN
   );
 
   readonly effectiveProviders = computed<ProviderDescriptor[]>(() =>
@@ -235,23 +247,39 @@ export class App implements OnInit {
   readonly evalSubmitDescribedBy = computed<string | null>(() => {
     const ids: string[] = [];
     if (this.unconfiguredSelectionNotice()) ids.push('eval-provider-status');
-    if (this.exceedsTrialBudget()) ids.push('trial-budget-status');
+    if (this.exceedsSyncTrialBudget()) ids.push('trial-budget-status');
     if (this.isTemperatureInvalid()) ids.push('eval-temp-error');
     return ids.length > 0 ? ids.join(' ') : null;
   });
 
-  readonly canTriggerEval = computed(() => {
+  readonly asyncSubmitDescribedBy = computed<string | null>(() => {
+    const ids: string[] = [];
+    if (this.unconfiguredSelectionNotice()) ids.push('eval-provider-status');
+    if (this.exceedsAsyncTrialBudget()) ids.push('trial-budget-status');
+    if (this.isTemperatureInvalid()) ids.push('eval-temp-error');
+    return ids.length > 0 ? ids.join(' ') : null;
+  });
+
+  readonly isSelectedRunActive = computed(() => {
+    const status = this.selectedRun()?.status;
+    return status === 'Pending' || status === 'Running';
+  });
+
+  private readonly canTriggerBase = computed(() => {
     const ds = this.selectedDataset();
     return (
       !this.isRunningEval() &&
+      !this.isEnqueuingAsync() &&
       !this.unconfiguredSelectionNotice() &&
-      !this.exceedsTrialBudget() &&
       !this.isTemperatureInvalid() &&
       Boolean(ds && ds.testCases.length > 0) &&
       Boolean(this.promptVersion().trim()) &&
       Boolean(this.systemPrompt().trim())
     );
   });
+
+  readonly canTriggerEval = computed(() => this.canTriggerBase() && !this.exceedsSyncTrialBudget());
+  readonly canTriggerAsyncEval = computed(() => this.canTriggerBase() && !this.exceedsAsyncTrialBudget());
 
   // Memoized view models eliminate repeated JSON.parse() during template change detection
   readonly resultViewModels = computed<ResultViewModel[]>(() => {
@@ -296,7 +324,12 @@ export class App implements OnInit {
     await this.refreshAll();
   }
 
+  ngOnDestroy(): void {
+    this.stopAsyncPolling();
+  }
+
   async refreshAll(): Promise<void> {
+    this.stopAsyncPolling();
     this.isLoadingInitial.set(true);
     this.errorBanner.set(null);
 
@@ -344,6 +377,7 @@ export class App implements OnInit {
 
   async selectDataset(datasetId: string): Promise<void> {
     if (!datasetId || this.isRunningEval()) return;
+    this.stopAsyncPolling();
 
     const seq = ++this.datasetLoadSeq;
     this.isLoadingDataset.set(true);
@@ -569,7 +603,7 @@ export class App implements OnInit {
 
   async runEvaluation(): Promise<void> {
     const dataset = this.selectedDataset();
-    if (!dataset || dataset.testCases.length === 0 || this.isRunningEval() || this.exceedsTrialBudget() || this.isTemperatureInvalid()) return;
+    if (!dataset || dataset.testCases.length === 0 || !this.canTriggerEval()) return;
 
     const promptVersion = this.promptVersion().trim();
     const systemPrompt = this.systemPrompt().trim();
@@ -597,6 +631,9 @@ export class App implements OnInit {
       if (this.selectedDataset()?.id === dataset.id) {
         this.selectedRun.set(run);
         this.expandedOutputIds.set(new Set());
+        if (run.status === 'Pending' || run.status === 'Running') {
+          this.startAsyncPolling(run.id, dataset.id);
+        }
         const updatedRuns = await this.api.listRunsByDataset(dataset.id);
         if (this.selectedDataset()?.id === dataset.id) {
           this.runs.set(updatedRuns);
@@ -620,12 +657,134 @@ export class App implements OnInit {
     }
   }
 
+  async enqueueAsyncEvaluation(): Promise<void> {
+    const dataset = this.selectedDataset();
+    if (!dataset || dataset.testCases.length === 0 || !this.canTriggerAsyncEval()) return;
+
+    const promptVersion = this.promptVersion().trim();
+    const systemPrompt = this.systemPrompt().trim();
+    const judgeModel = this.selectedJudgeModel().trim() || null;
+
+    this.isEnqueuingAsync.set(true);
+    this.errorBanner.set(null);
+
+    try {
+      const queued = await this.api.enqueueEvalRunAsync({
+        datasetId: dataset.id,
+        modelName: this.selectedModel(),
+        promptVersion,
+        systemPrompt,
+        judgeModel,
+        trialsPerCase: this.trialsPerCase(),
+        temperature: this.temperature()
+      });
+
+      if (this.selectedDataset()?.id === dataset.id) {
+        this.selectedRun.set(queued);
+        this.expandedOutputIds.set(new Set());
+        this.successBanner.set(`Job enfileirado (HTTP 202 Accepted) no worker assíncrono — acompanhando conclusão...`);
+        this.startAsyncPolling(queued.id, dataset.id);
+        const updatedRuns = await this.api.listRunsByDataset(dataset.id).catch(() => null);
+        if (updatedRuns && this.selectedDataset()?.id === dataset.id) {
+          this.runs.set(updatedRuns);
+        }
+      }
+    } catch (err) {
+      this.errorBanner.set(extractApiErrorMessage(err, 'Erro ao enfileirar execução assíncrona.'));
+    } finally {
+      this.isEnqueuingAsync.set(false);
+    }
+  }
+
+  async cancelActiveRun(): Promise<void> {
+    const run = this.selectedRun();
+    if (!run || !this.isSelectedRunActive() || this.isCancellingRun()) return;
+
+    this.isCancellingRun.set(true);
+    try {
+      const updated = await this.api.cancelEvalRun(run.id);
+      if (updated.status !== 'Pending' && updated.status !== 'Running') {
+        this.stopAsyncPolling();
+        this.selectedRun.set(updated);
+        this.successBanner.set(`Execução ${run.promptVersion} cancelada (${updated.status}).`);
+        const dsId = this.selectedDataset()?.id;
+        if (dsId) {
+          const updatedRuns = await this.api.listRunsByDataset(dsId).catch(() => null);
+          if (updatedRuns && this.selectedDataset()?.id === dsId) {
+            this.runs.set(updatedRuns);
+          }
+        }
+      } else {
+        this.selectedRun.set(updated);
+        this.successBanner.set(`Cancelamento sinalizado ao worker para ${run.promptVersion}...`);
+      }
+    } catch (err) {
+      this.errorBanner.set(extractApiErrorMessage(err, 'Não foi possível cancelar a execução.'));
+    } finally {
+      this.isCancellingRun.set(false);
+    }
+  }
+
+  private startAsyncPolling(runId: string, datasetId: string): void {
+    this.stopAsyncPolling();
+    const token = ++this.asyncPollToken;
+    let consecutiveErrors = 0;
+
+    const tick = async (): Promise<void> => {
+      if (token !== this.asyncPollToken) return;
+      try {
+        const latest = await this.api.getRunByIdSilent(runId);
+        if (token !== this.asyncPollToken) return;
+        consecutiveErrors = 0;
+        if (this.selectedDataset()?.id !== datasetId || this.selectedRun()?.id !== runId) {
+          this.stopAsyncPolling();
+          return;
+        }
+        this.selectedRun.set(latest);
+        if (latest.status !== 'Pending' && latest.status !== 'Running') {
+          this.stopAsyncPolling();
+          this.successBanner.set(
+            latest.status === 'Completed'
+              ? `Execução assíncrona concluída (${latest.promptVersion}): Pass Rate ${this.formatPercent(latest.passRate)}.`
+              : null
+          );
+          const updatedRuns = await this.api.listRunsByDataset(datasetId).catch(() => null);
+          if (updatedRuns && this.selectedDataset()?.id === datasetId) {
+            this.runs.set(updatedRuns);
+          }
+          return;
+        }
+      } catch {
+        if (token !== this.asyncPollToken) return;
+        if (++consecutiveErrors >= 5) {
+          this.stopAsyncPolling();
+          this.errorBanner.set('Perda de conexão ao acompanhar o worker assíncrono. Reabra a execução no Histórico.');
+          return;
+        }
+      }
+      if (token === this.asyncPollToken) {
+        this.asyncPollTimer = setTimeout(() => void tick(), 1000);
+      }
+    };
+
+    this.asyncPollTimer = setTimeout(() => void tick(), 1000);
+  }
+
+  private stopAsyncPolling(): void {
+    this.asyncPollToken++;
+    if (this.asyncPollTimer !== null) {
+      clearTimeout(this.asyncPollTimer);
+      this.asyncPollTimer = null;
+    }
+  }
+
   async openRunFromHistory(runId: string): Promise<void> {
     await this.loadRun(runId);
     this.activeView.set('evaluate');
   }
 
   private async loadRun(runId: string): Promise<void> {
+    this.stopAsyncPolling();
     const seq = ++this.runLoadSeq;
     this.isLoadingRun.set(true);
     this.errorBanner.set(null);
@@ -635,6 +794,11 @@ export class App implements OnInit {
       if (seq !== this.runLoadSeq) return;
       this.selectedRun.set(detail);
       this.expandedOutputIds.set(new Set());
+      if (detail.status === 'Pending' || detail.status === 'Running') {
+        this.startAsyncPolling(detail.id, detail.datasetId);
+      } else {
+        this.stopAsyncPolling();
+      }
     } catch (err) {
       if (seq !== this.runLoadSeq) return;
       this.errorBanner.set(extractApiErrorMessage(err, 'Erro ao carregar execução salva.'));

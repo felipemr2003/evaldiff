@@ -20,6 +20,7 @@ import {
   RedTeamRunDto,
   RunCalibrationCommand,
   RunComparisonDto,
+  TelemetrySummaryDto,
   TestCaseDto,
   TriggerEvalRunCommand,
   TriggerRedTeamRunCommand,
@@ -167,6 +168,59 @@ export class EvalDiffApiService {
   listRunsByDataset(datasetId: string): Promise<EvalRunSummaryDto[]> {
     const encodedId = encodeURIComponent(datasetId);
     return firstValueFrom(this.http.get<EvalRunSummaryDto[]>(`/api/v1/datasets/${encodedId}/runs`));
+  }
+
+  getRunByIdSilent(runId: string): Promise<EvalRunDto> {
+    const encodedId = encodeURIComponent(runId);
+    return firstValueFrom(this.http.get<EvalRunDto>(`/api/v1/runs/${encodedId}`));
+  }
+
+  enqueueEvalRunAsync(command: TriggerEvalRunCommand): Promise<EvalRunDto> {
+    const providerLabel = resolveProviderLabel(command.modelName);
+    const k = command.trialsPerCase ?? 1;
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: '/api/v1/runs/async',
+        actionTitle: `Enfileirar Worker Async (${command.modelName}${k > 1 ? ` ×${k}` : ''})`,
+        explanation: `Persistindo EvalRun Pending no PostgreSQL 17 e enfileirando no ChannelEvalJobQueue (HTTP 202 Accepted)...`,
+        usedLayers: ['api', 'application', 'provider', 'evaluators', 'postgres'],
+        layerDetails: {
+          api: 'POST /api/v1/runs/async -> HTTP 202 Accepted + Location',
+          application: 'EvaluationService.EnqueueRunAsync() -> IEvalJobQueue',
+          provider: `${providerLabel} (via MeteredLlmClient + TokenBucket + OTel GenAI)`,
+          evaluators: 'EvalRunBackgroundWorker executa em background',
+          postgres: 'INSERT Pending -> Worker UPDATE Running -> Completed'
+        },
+        requestPayload: command
+      },
+      () => firstValueFrom(this.http.post<EvalRunDto>('/api/v1/runs/async', command, { observe: 'response' })),
+      (res) => `Run enfileirado (HTTP 202 Accepted · ID ${res.id.slice(0, 8)}...) — acompanhando status do worker em tempo real.`
+    );
+  }
+
+  cancelEvalRun(runId: string): Promise<EvalRunDto> {
+    const encodedId = encodeURIComponent(runId);
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: `/api/v1/runs/${encodedId}/cancel`,
+        actionTitle: 'Cancelar Execução Assíncrona',
+        explanation: 'EvalRunEndpoints -> EvaluationService.CancelRunAsync() -> EvalRunCancellationRegistry.',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'POST /api/v1/runs/{id}/cancel',
+          application: 'EvalRunCancellationRegistry.TryCancel()',
+          postgres: 'UPDATE eval_runs SET Status = Cancelled'
+        }
+      },
+      () => firstValueFrom(this.http.post<EvalRunDto>(`/api/v1/runs/${encodedId}/cancel`, {}, { observe: 'response' })),
+      (res) => `Cancelamento processado para run ${res.id.slice(0, 8)}... (status atual: ${res.status}).`
+    );
+  }
+
+  getTelemetrySummary(): Promise<TelemetrySummaryDto> {
+    return firstValueFrom(this.http.get<TelemetrySummaryDto>('/api/v1/telemetry/summary'));
   }
 
   getRunById(runId: string): Promise<EvalRunDto> {

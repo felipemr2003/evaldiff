@@ -147,6 +147,10 @@ button, input, textarea, select {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .btn-ghost:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
@@ -183,12 +187,43 @@ button, input, textarea, select {
   font-weight: 800;
   padding: 3px 8px;
   border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
 }
 
 .pill.pass { background: #dcfce7; color: #166534; }
 .pill.fail { background: #fee2e2; color: #b91c1c; }
 .pill.flaky { background: #fef3c7; color: #92400e; }
 .pill.running { background: #e0f2fe; color: #0369a1; }
+
+.async-status-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.alert-warning {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.trial-budget-pill.warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.trial-budget-pill.warn strong {
+  color: #92400e;
+}
 
 .result-item.flaky { border-left: 3px solid #d97706; }
 

@@ -1,4 +1,5 @@
 using EvalDiff.Application.Evaluations;
+using EvalDiff.Domain.Evaluations;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EvalDiff.Api.Endpoints;
@@ -13,8 +14,24 @@ public sealed class EvalRunEndpoints : IEndpointModule
         group.MapPost("/", TriggerAsync)
             .WithName("TriggerEvalRun")
             .Produces<EvalRunDto>(StatusCodes.Status201Created)
+            .Produces<EvalRunDto>(StatusCodes.Status202Accepted)
             .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
-            .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
+
+        group.MapPost("/async", EnqueueAsync)
+            .WithName("EnqueueEvalRunAsync")
+            .Produces<EvalRunDto>(StatusCodes.Status202Accepted)
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
+
+        group.MapPost("/{runId:guid}/cancel", CancelAsync)
+            .WithName("CancelEvalRun")
+            .Produces<EvalRunDto>(StatusCodes.Status200OK)
+            .Produces<EvalRunDto>(StatusCodes.Status202Accepted)
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
 
         group.MapGet("/compare", CompareAsync)
             .WithName("CompareEvalRuns")
@@ -34,9 +51,42 @@ public sealed class EvalRunEndpoints : IEndpointModule
         CancellationToken cancellationToken)
     {
         var result = await dispatcher.DispatchAsync(command, cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.ToProblemDetails();
+        }
+
+        var location = $"/api/v1/runs/{result.Value.Id}";
+        return string.Equals(result.Value.Status, EvalRunStatus.Pending.ToString(), StringComparison.Ordinal)
+            ? Results.Accepted(location, result.Value)
+            : Results.Created(location, result.Value);
+    }
+
+    private static async Task<IResult> EnqueueAsync(
+        TriggerEvalRunCommand command,
+        IEvaluationService evaluationService,
+        CancellationToken cancellationToken)
+    {
+        var result = await evaluationService.EnqueueRunAsync(command, cancellationToken);
         return result.IsFailure
             ? result.ToProblemDetails()
-            : Results.Created($"/api/v1/runs/{result.Value.Id}", result.Value);
+            : Results.Accepted($"/api/v1/runs/{result.Value.Id}", result.Value);
+    }
+
+    private static async Task<IResult> CancelAsync(
+        Guid runId,
+        IEvaluationService evaluationService,
+        CancellationToken cancellationToken)
+    {
+        var result = await evaluationService.CancelRunAsync(runId, cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.ToProblemDetails();
+        }
+
+        return string.Equals(result.Value.Status, EvalRunStatus.Cancelled.ToString(), StringComparison.Ordinal)
+            ? Results.Ok(result.Value)
+            : Results.Accepted($"/api/v1/runs/{result.Value.Id}", result.Value);
     }
 
     private static async Task<IResult> CompareAsync(

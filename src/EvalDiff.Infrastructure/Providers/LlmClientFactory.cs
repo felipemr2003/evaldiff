@@ -1,11 +1,23 @@
 using EvalDiff.Application.Providers;
 using EvalDiff.Domain.Common;
+using EvalDiff.Infrastructure.Telemetry;
 
 namespace EvalDiff.Infrastructure.Providers;
 
-public sealed class LlmClientFactory(IEnumerable<ILlmClient> clients) : ILlmClientFactory
+public sealed class LlmClientFactory : ILlmClientFactory
 {
-    private readonly IReadOnlyList<ILlmClient> _clients = clients.ToList();
+    private readonly IReadOnlyList<ILlmClient> _clients;
+
+    public LlmClientFactory(
+        IEnumerable<ILlmClient> clients,
+        ILlmRateLimiter? rateLimiter = null,
+        GenAiTelemetry? telemetry = null)
+    {
+        var shouldWrap = rateLimiter is not null || telemetry is not null;
+        _clients = clients
+            .Select(c => shouldWrap ? (ILlmClient)new MeteredLlmClient(c, rateLimiter, telemetry) : c)
+            .ToList();
+    }
 
     public Result<ILlmClient> Resolve(string modelName)
     {

@@ -34,6 +34,7 @@ export interface EvalRunSummaryDto {
   passAtKRate?: number;
   passAllKRate?: number;
   flakyCaseCount?: number;
+  failureReason?: string | null;
 }
 
 export interface EvalTrialResultDto {
@@ -397,6 +398,73 @@ export interface ProviderDescriptor {
 
 export interface ProviderCatalogDto {
   providers: ProviderDescriptor[];
+}
+
+export interface WorkerQueueSnapshot {
+  executionMode: string;
+  isDurableQueue: boolean;
+  queueDepth: number;
+  queueCapacity: number;
+  activeJobs: number;
+  maxConcurrentRuns: number;
+  totalEnqueuedJobs: number;
+  totalCompletedJobs: number;
+  totalFailedJobs: number;
+  totalCancelledJobs: number;
+}
+
+export interface ProviderRateLimitSnapshot {
+  provider: string;
+  enabled: boolean;
+  requestsPerMinute: number;
+  availableRpmTokens: number;
+  tokensPerMinute: number;
+  availableTpmTokens: number;
+  totalRequests: number;
+  throttledRequests: number;
+  totalWaitMs: number;
+}
+
+export interface GenAiSpanSnapshot {
+  traceId: string;
+  spanId: string;
+  operationName: string;
+  genAiSystem: string;
+  model: string;
+  temperature: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  rateLimitWaitMs: number;
+  durationMs: number;
+  safetyBlocked: boolean;
+  status: string;
+  errorType?: string | null;
+  timestampUtc: string;
+}
+
+export interface GenAiTotalsSnapshot {
+  totalRequests: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCostUsd: number;
+  totalSafetyBlocks: number;
+  totalErrors: number;
+  averageDurationMs: number;
+  totalRateLimitWaitMs: number;
+}
+
+export interface GenAiTelemetrySnapshot {
+  sourceName: string;
+  version: string;
+  totals: GenAiTotalsSnapshot;
+  recentSpans: GenAiSpanSnapshot[];
+}
+
+export interface TelemetrySummaryDto {
+  worker: WorkerQueueSnapshot;
+  rateLimits: ProviderRateLimitSnapshot[];
+  genAi: GenAiTelemetrySnapshot;
 }
 
 export interface ProviderSelectGroup {
