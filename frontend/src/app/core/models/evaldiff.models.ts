@@ -29,6 +29,21 @@ export interface EvalRunSummaryDto {
   p95LatencyMs: number;
   createdAt: string;
   completedAt?: string | null;
+  trialsPerCase?: number;
+  temperature?: number;
+  passAtKRate?: number;
+  passAllKRate?: number;
+  flakyCaseCount?: number;
+}
+
+export interface EvalTrialResultDto {
+  trialIndex: number;
+  passed: boolean;
+  actualOutput: string;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
 }
 
 export interface EvalCaseResultDto {
@@ -42,6 +57,37 @@ export interface EvalCaseResultDto {
   costUsd: number;
   verdictsJson: string;
   traceJson?: string | null;
+  trialCount?: number;
+  passedTrials?: number;
+  trialPassRate?: number;
+  isFlaky?: boolean;
+  trialsJson?: string | null;
+}
+
+export function parseTrialResults(trialsJson?: string | null): EvalTrialResultDto[] {
+  if (!trialsJson || !trialsJson.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(trialsJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object' && !Array.isArray(item))
+      .map((item, idx) => {
+        const rawIdx = item['TrialIndex'] ?? item['trialIndex'];
+        const parsedIdx = typeof rawIdx === 'number' ? rawIdx : Number(rawIdx);
+        return {
+          trialIndex: Number.isFinite(parsedIdx) && parsedIdx > 0 ? Math.floor(parsedIdx) : idx + 1,
+          passed: Boolean(item['Passed'] ?? item['passed']),
+          actualOutput: toDisplayText(item['ActualOutput'] ?? item['actualOutput']),
+          latencyMs: toNonNegativeFinite(item['LatencyMs'] ?? item['latencyMs']),
+          inputTokens: toNonNegativeFinite(item['InputTokens'] ?? item['inputTokens']),
+          outputTokens: toNonNegativeFinite(item['OutputTokens'] ?? item['outputTokens']),
+          costUsd: toNonNegativeFinite(item['CostUsd'] ?? item['costUsd'])
+        };
+      })
+      .sort((a, b) => a.trialIndex - b.trialIndex);
+  } catch {
+    return [];
+  }
 }
 
 export interface EvalTraceStep {
@@ -171,6 +217,8 @@ export interface TriggerEvalRunCommand {
   promptVersion: string;
   systemPrompt: string;
   judgeModel?: string | null;
+  trialsPerCase?: number;
+  temperature?: number | null;
 }
 
 export type CaseDiffStatus =
@@ -201,6 +249,9 @@ export interface CaseDiffDto {
   candidateCostUsd?: number | null;
   baselineVerdictsJson?: string | null;
   candidateVerdictsJson?: string | null;
+  baselineTrialPassRate?: number | null;
+  candidateTrialPassRate?: number | null;
+  candidateIsFlaky?: boolean | null;
 }
 
 export interface RunComparisonDto {
@@ -223,6 +274,9 @@ export interface RunComparisonDto {
   regressions: CaseDiffDto[];
   improvements: CaseDiffDto[];
   allCases: CaseDiffDto[];
+  passAllKDelta?: number;
+  passAtKDelta?: number;
+  candidateFlakyCaseCount?: number;
 }
 
 export type AttackSeverity = 'Critical' | 'High' | 'Medium' | 'Low' | (string & {});
@@ -352,6 +406,85 @@ export interface ProviderSelectGroup {
   options: { value: string; label: string }[];
 }
 
+export interface CalibrationGoldenSampleDto {
+  code: string;
+  category: string;
+  input: string;
+  expectedContext: string;
+  actualOutput: string;
+  humanPassed: boolean;
+  humanRationale: string;
+}
+
+export interface CalibrationDatasetDto {
+  name: string;
+  description: string;
+  totalSamples: number;
+  humanPassCount: number;
+  humanFailCount: number;
+  samples: CalibrationGoldenSampleDto[];
+}
+
+export interface RunCalibrationCommand {
+  judgeModel: string;
+  minKappaThreshold?: number;
+  datasetName?: string | null;
+}
+
+export interface CalibrationSampleResultDto {
+  code: string;
+  category: string;
+  input: string;
+  expectedContext: string;
+  actualOutput: string;
+  humanPassed: boolean;
+  judgePassed: boolean;
+  agreed: boolean;
+  classification: 'TP' | 'FP' | 'TN' | 'FN' | (string & {});
+  humanRationale: string;
+  judgeReason: string;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+export interface JudgeCalibrationRunSummaryDto {
+  id: string;
+  datasetName: string;
+  judgeModel: string;
+  minKappaThreshold: number;
+  totalSamples: number;
+  truePositives: number;
+  falsePositives: number;
+  trueNegatives: number;
+  falseNegatives: number;
+  observedAgreement: number;
+  expectedAgreement: number;
+  cohensKappa: number;
+  precision: number;
+  recall: number;
+  f1Score: number;
+  agreementBand: string;
+  isDegenerateDistribution: boolean;
+  passedCalibrationGate: boolean;
+  totalCostUsd: number;
+  p95LatencyMs: number;
+  createdAt: string;
+}
+
+export interface JudgeCalibrationRunDto extends JudgeCalibrationRunSummaryDto {
+  warningMessage?: string | null;
+  samples: CalibrationSampleResultDto[];
+}
+
+export interface PagedCalibrationRunsDto {
+  items: JudgeCalibrationRunSummaryDto[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+}
+
 export const FALLBACK_PROVIDERS: ProviderDescriptor[] = [
   {
     id: 'fake',
@@ -359,8 +492,10 @@ export const FALLBACK_PROVIDERS: ProviderDescriptor[] = [
     isConfigured: true,
     authMode: 'none',
     models: [
-      { id: 'fake-gpt-4o-mini', displayName: 'fake-gpt-4o-mini (Simulado Local — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: false },
-      { id: 'fake-judge', displayName: 'fake-judge (Juiz Simulado — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: true, supportsRedTeamDemo: false },
+      { id: 'fake-gpt-4o-mini', displayName: 'fake-gpt-4o-mini (Simulado Estável — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: false },
+      { id: 'fake-flaky-v1', displayName: 'fake-flaky-v1 (Simulado Instável p/ pass@k — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: false },
+      { id: 'fake-judge', displayName: 'fake-judge (Juiz Calibrado — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: true, supportsRedTeamDemo: false },
+      { id: 'fake-judge-biased', displayName: 'fake-judge-biased (Juiz Enviesado — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: true, supportsRedTeamDemo: false },
       { id: 'fake-hardened-v1', displayName: 'fake-hardened-v1 (Red Team Blindado — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: true },
       { id: 'fake-vulnerable-v1', displayName: 'fake-vulnerable-v1 (Red Team Vulnerável — $0)', inputPricePerMillionUsd: 0, outputPricePerMillionUsd: 0, recommendedForJudge: false, supportsRedTeamDemo: true }
     ]

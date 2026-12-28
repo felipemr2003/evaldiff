@@ -32,8 +32,8 @@ This roadmap follows an incremental delivery strategy: each milestone is shippab
 ## V3 — Distributed Scale & Statistical Rigor
 **Goal:** Staff-level systems engineering & evaluation rigor.
 
+- [x] **Non-determinism handling (`pass@k`, `pass^k` & Flakiness Variance — V3.1):** multi-trial execution (`TrialsPerCase` 1..10, cross-provider `Temperature` 0.0..1.0), exact Chen et al. unbiased `pass@m` + reliability consistency `pass^k`, per-trial FinOps normalization in A/B `RunComparisonService`, flaky release gate thresholds (`MaxFlakyCases`, `MinPassAllKRate`), and PostgreSQL 17 `TrialsJson` (`jsonb`) persistence
+- [x] **Judge Calibration Suite (Cohen's Kappa — V3.1):** validate `LlmJudgeEvaluator` inter-rater agreement against a balanced 12-sample human-labeled Golden Dataset (confusion matrix TP/FP/TN/FN, $p_o$, $p_e$, Cohen's $\kappa$, Landis & Koch bands, Precision/Recall/F1, degenerate distribution fail-closed guard), persisted in PostgreSQL 17 (`judge_calibration_runs`), CLI `evaldiff calibrate --demo` in CI, and dedicated Angular 22 Calibration view
 - [ ] Swap `InMemoryRunDispatcher` for distributed queue + worker (`Redis` / `RabbitMQ` + `TokenBucket` TPM/RPM rate limiter) via `IRunDispatcher` without touching `EvalDiff.Core`
-- [ ] Non-determinism handling: `k`-trial execution (`pass@k`, variance) and statistical regression thresholds
-- [ ] **Judge Calibration Suite:** validate `LlmJudgeEvaluator` agreement against human-labeled golden sets (Cohen's Kappa)
-- [ ] Semantic assertions & failure clustering with PostgreSQL `pgvector`
 - [ ] OpenTelemetry GenAI Semantic Conventions span ingestion
+- [ ] Semantic assertions & failure clustering with PostgreSQL `pgvector`

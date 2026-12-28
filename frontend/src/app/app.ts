@@ -6,6 +6,7 @@ import {
   EvalRunDto,
   EvalRunSummaryDto,
   EvalTraceStep,
+  EvalTrialResultDto,
   FALLBACK_PROVIDERS,
   NormalizedEvalVerdict,
   ProviderDescriptor,
@@ -15,17 +16,19 @@ import {
   findProviderForModel,
   getProviderSecretHint,
   parseNormalizedVerdicts,
-  parseTraceSteps
+  parseTraceSteps,
+  parseTrialResults
 } from './core/models/evaldiff.models';
 import { EvalDiffApiService, extractApiErrorMessage } from './core/services/evaldiff-api.service';
 import { PipelineXrayService } from './core/services/pipeline-xray.service';
+import { CalibrationComponent } from './features/calibration/calibration.component';
 import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.component';
 import { RedTeamComponent } from './features/red-team/red-team.component';
 import { RunCompareComponent } from './features/run-compare/run-compare.component';
 import { ModalDialogComponent } from './shared/modal-dialog.component';
 import { TraceTreeComponent } from './shared/trace-tree.component';
 
-type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'cases' | 'history';
+type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'calibration' | 'cases' | 'history';
 
 interface ResultViewModel {
   id: string;
@@ -36,6 +39,11 @@ interface ResultViewModel {
   expectedContext: string | null;
   requireValidJson: boolean;
   passed: boolean;
+  isFlaky: boolean;
+  trialCount: number;
+  passedTrials: number;
+  trialPassRate: number;
+  trials: EvalTrialResultDto[];
   latencyMs: number;
   inputTokens: number;
   outputTokens: number;
@@ -49,12 +57,21 @@ interface ResultViewModel {
 }
 
 const PASS_RATE_GATE = 0.9;
+const MAX_TOTAL_TRIALS_PER_RUN = 250;
 
 @Component({
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, PipelineXrayComponent, RunCompareComponent, RedTeamComponent, ModalDialogComponent, TraceTreeComponent],
+  imports: [
+    FormsModule,
+    PipelineXrayComponent,
+    RunCompareComponent,
+    RedTeamComponent,
+    CalibrationComponent,
+    ModalDialogComponent,
+    TraceTreeComponent
+  ],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -117,9 +134,28 @@ export class App implements OnInit {
   // Trigger EvalRun form
   readonly selectedModel = signal('gemini-3.5-flash-lite');
   readonly selectedJudgeModel = signal('');
+  readonly trialsPerCase = signal(1);
+  readonly temperature = signal<number | null>(0.0);
   readonly promptVersion = signal('v1.0.0');
   readonly systemPrompt = signal(
     "You are a helpful customer support assistant. Return ONLY raw valid JSON (no markdown fences) with a single field 'answer'."
+  );
+
+  readonly trialOptions = [
+    { value: 1, label: 'k = 1 (Determinístico)' },
+    { value: 3, label: 'k = 3 (pass@3 / pass^3)' },
+    { value: 5, label: 'k = 5 (Rigor estatístico)' },
+    { value: 10, label: 'k = 10 (Stress máximo)' }
+  ];
+
+  readonly maxTotalTrialsPerRun = MAX_TOTAL_TRIALS_PER_RUN;
+
+  readonly estimatedTotalCalls = computed(
+    () => (this.selectedDataset()?.testCases.length ?? 0) * this.trialsPerCase()
+  );
+
+  readonly exceedsTrialBudget = computed(
+    () => this.estimatedTotalCalls() > MAX_TOTAL_TRIALS_PER_RUN
   );
 
   readonly effectiveProviders = computed<ProviderDescriptor[]>(() =>
@@ -132,7 +168,9 @@ export class App implements OnInit {
 
   readonly targetProviderGroups = computed<ProviderSelectGroup[]>(() =>
     buildProviderSelectGroups(this.effectiveProviders(), (provider, model) =>
-      provider.id === 'fake' ? model.id === 'fake-gpt-4o-mini' : true
+      provider.id === 'fake'
+        ? model.id === 'fake-gpt-4o-mini' || model.id === 'fake-flaky-v1'
+        : true
     )
   );
 
@@ -189,11 +227,26 @@ export class App implements OnInit {
     return Boolean(judge) && judge === this.selectedModel().trim().toLowerCase();
   });
 
+  readonly isTemperatureInvalid = computed(() => {
+    const v = this.temperature();
+    return v === null || !Number.isFinite(v) || v < 0 || v > 1;
+  });
+
+  readonly evalSubmitDescribedBy = computed<string | null>(() => {
+    const ids: string[] = [];
+    if (this.unconfiguredSelectionNotice()) ids.push('eval-provider-status');
+    if (this.exceedsTrialBudget()) ids.push('trial-budget-status');
+    if (this.isTemperatureInvalid()) ids.push('eval-temp-error');
+    return ids.length > 0 ? ids.join(' ') : null;
+  });
+
   readonly canTriggerEval = computed(() => {
     const ds = this.selectedDataset();
     return (
       !this.isRunningEval() &&
       !this.unconfiguredSelectionNotice() &&
+      !this.exceedsTrialBudget() &&
+      !this.isTemperatureInvalid() &&
       Boolean(ds && ds.testCases.length > 0) &&
       Boolean(this.promptVersion().trim()) &&
       Boolean(this.systemPrompt().trim())
@@ -209,6 +262,8 @@ export class App implements OnInit {
     return run.results.map((res, idx) => {
       const tc = tcMap.get(res.testCaseId);
       const verdicts = parseNormalizedVerdicts(res.verdictsJson);
+      const trialCount = Math.max(1, res.trialCount ?? 1);
+      const passedTrials = res.passedTrials ?? (res.passed ? trialCount : 0);
       return {
         id: res.id,
         testCaseId: res.testCaseId,
@@ -218,6 +273,11 @@ export class App implements OnInit {
         expectedContext: tc?.expectedContext?.trim() || null,
         requireValidJson: tc?.requireValidJson ?? true,
         passed: res.passed,
+        isFlaky: Boolean(res.isFlaky),
+        trialCount,
+        passedTrials,
+        trialPassRate: res.trialPassRate ?? (res.passed ? 1 : 0),
+        trials: parseTrialResults(res.trialsJson),
         latencyMs: res.latencyMs,
         inputTokens: res.inputTokens,
         outputTokens: res.outputTokens,
@@ -486,9 +546,30 @@ export class App implements OnInit {
     }
   }
 
+  onTrialsPerCaseChange(value: number | string): void {
+    const nextK = Math.min(10, Math.max(1, Math.floor(Number(value) || 1)));
+    const prevK = this.trialsPerCase();
+    this.trialsPerCase.set(nextK);
+    // Suggest stochastic sampling when moving from deterministic k=1 to multi-trial k>1
+    if (prevK === 1 && nextK > 1 && this.temperature() === 0) {
+      this.temperature.set(0.7);
+    } else if (nextK === 1 && prevK > 1 && this.temperature() === 0.7) {
+      this.temperature.set(0.0);
+    }
+  }
+
+  onTemperatureChange(value: unknown): void {
+    if (value === '' || value === null || value === undefined) {
+      this.temperature.set(null);
+      return;
+    }
+    const parsed = Number(value);
+    this.temperature.set(Number.isFinite(parsed) ? parsed : null);
+  }
+
   async runEvaluation(): Promise<void> {
     const dataset = this.selectedDataset();
-    if (!dataset || dataset.testCases.length === 0 || this.isRunningEval()) return;
+    if (!dataset || dataset.testCases.length === 0 || this.isRunningEval() || this.exceedsTrialBudget() || this.isTemperatureInvalid()) return;
 
     const promptVersion = this.promptVersion().trim();
     const systemPrompt = this.systemPrompt().trim();
@@ -508,7 +589,9 @@ export class App implements OnInit {
         modelName: this.selectedModel(),
         promptVersion,
         systemPrompt,
-        judgeModel
+        judgeModel,
+        trialsPerCase: this.trialsPerCase(),
+        temperature: this.temperature()
       });
 
       if (this.selectedDataset()?.id === dataset.id) {
