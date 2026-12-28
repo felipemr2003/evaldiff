@@ -1,3 +1,4 @@
+using EvalDiff.Application.Calibration;
 using EvalDiff.Application.Common.Abstractions;
 using EvalDiff.Application.Datasets;
 using EvalDiff.Application.Evaluations;
@@ -58,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<IDatasetRepository, DatasetRepository>();
         services.AddScoped<IEvalRunRepository, EvalRunRepository>();
         services.AddScoped<IRedTeamRunRepository, RedTeamRunRepository>();
+        services.AddScoped<IJudgeCalibrationRunRepository, JudgeCalibrationRunRepository>();
 
         services.AddTransient<AwsSigV4DelegatingHandler>();
 

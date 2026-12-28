@@ -16,7 +16,9 @@ public sealed record TriggerEvalRunCommand(
     string ModelName,
     string PromptVersion,
     string SystemPrompt,
-    string? JudgeModel = null);
+    string? JudgeModel = null,
+    int TrialsPerCase = 1,
+    double? Temperature = null);
 
 public sealed record EvalTraceStep(
     int StepOrder,
@@ -30,6 +32,17 @@ public sealed record EvalTraceStep(
     int OutputTokens = 0,
     decimal CostUsd = 0m);
 
+public sealed record EvalTrialResultDto(
+    int TrialIndex,
+    bool Passed,
+    string ActualOutput,
+    long LatencyMs,
+    int InputTokens,
+    int OutputTokens,
+    decimal CostUsd,
+    IReadOnlyList<EvalVerdict> Verdicts,
+    IReadOnlyList<EvalTraceStep> Trace);
+
 public sealed record EvalCaseResultDto(
     Guid Id,
     Guid TestCaseId,
@@ -40,7 +53,12 @@ public sealed record EvalCaseResultDto(
     int OutputTokens,
     decimal CostUsd,
     string VerdictsJson,
-    string TraceJson = "[]");
+    string TraceJson = "[]",
+    int TrialCount = 1,
+    int PassedTrials = 0,
+    double TrialPassRate = 0.0,
+    bool IsFlaky = false,
+    string TrialsJson = "[]");
 
 public sealed record EvalRunSummaryDto(
     Guid Id,
@@ -52,7 +70,12 @@ public sealed record EvalRunSummaryDto(
     decimal TotalCostUsd,
     long P95LatencyMs,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    int TrialsPerCase = 1,
+    double Temperature = 0.0,
+    double PassAtKRate = 0.0,
+    double PassAllKRate = 0.0,
+    int FlakyCaseCount = 0);
 
 public sealed record EvalRunDto(
     Guid Id,
@@ -65,4 +88,9 @@ public sealed record EvalRunDto(
     long P95LatencyMs,
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
-    IReadOnlyList<EvalCaseResultDto> Results);
+    IReadOnlyList<EvalCaseResultDto> Results,
+    int TrialsPerCase = 1,
+    double Temperature = 0.0,
+    double PassAtKRate = 0.0,
+    double PassAllKRate = 0.0,
+    int FlakyCaseCount = 0);

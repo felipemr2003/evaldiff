@@ -80,6 +80,17 @@
       <button
         type="button"
         class="nav-item"
+        [class.active]="activeView() === 'calibration'"
+        [attr.aria-current]="activeView() === 'calibration' ? 'page' : null"
+        (click)="activeView.set('calibration')"
+      >
+        <span class="nav-icon" aria-hidden="true">⚖</span>
+        <span class="nav-text">Calibração (Kappa)</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
         [class.active]="activeView() === 'cases'"
         [attr.aria-current]="activeView() === 'cases' ? 'page' : null"
         (click)="activeView.set('cases')"
@@ -128,6 +139,8 @@
           <h1>Comparador A/B &amp; Release Gate</h1>
         } @else if (activeView() === 'redteam') {
           <h1>Segurança &amp; Red Teaming (OWASP LLM Top 10)</h1>
+        } @else if (activeView() === 'calibration') {
+          <h1>Calibração de Juiz (Cohen's Kappa)</h1>
         } @else if (activeView() === 'cases') {
           <h1>Cenários de Teste</h1>
         } @else {
@@ -197,6 +210,11 @@
           [providers]="effectiveProviders()"
           (openXray)="xrayOpen.set(true)"
           (promoted)="onRedTeamPromoted($event)"
+        />
+      } @else if (activeView() === 'calibration') {
+        <app-calibration
+          [providers]="effectiveProviders()"
+          (openXray)="xrayOpen.set(true)"
         />
       } @else if (selectedDataset(); as ds) {
         @if (isLoadingDataset()) {
@@ -291,6 +309,61 @@
                 }
               </div>
 
+              <div class="stat-controls-row">
+                <label class="field">
+                  <span>Trials por Cenário (pass&#64;k / pass^k)</span>
+                  <select
+                    name="trialsPerCase"
+                    [disabled]="isRunningEval()"
+                    [attr.aria-invalid]="exceedsTrialBudget() ? 'true' : null"
+                    aria-describedby="trial-budget-status"
+                    [ngModel]="trialsPerCase()"
+                    (ngModelChange)="onTrialsPerCaseChange($event)"
+                  >
+                    @for (opt of trialOptions; track opt.value) {
+                      <option [ngValue]="opt.value">{{ opt.label }}</option>
+                    }
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Temperatura (0.0 – 1.0)</span>
+                  <input
+                    type="number"
+                    name="temperature"
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    [disabled]="isRunningEval()"
+                    [attr.aria-invalid]="isTemperatureInvalid() ? 'true' : null"
+                    [attr.aria-describedby]="isTemperatureInvalid() ? 'eval-temp-error' : null"
+                    [ngModel]="temperature()"
+                    (ngModelChange)="onTemperatureChange($event)"
+                  />
+                  @if (isTemperatureInvalid()) {
+                    <span id="eval-temp-error" class="field-error" role="alert">Informe entre 0.0 e 1.0.</span>
+                  }
+                </label>
+
+                <div
+                  id="trial-budget-status"
+                  class="trial-budget-pill"
+                  [class.over]="exceedsTrialBudget()"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span>Chamadas estimadas</span>
+                  <strong>{{ ds.testCases.length }} × {{ trialsPerCase() }} = {{ estimatedTotalCalls() }}</strong>
+                  @if (exceedsTrialBudget()) {
+                    <small>Limite síncrono excedido (máx. {{ maxTotalTrialsPerRun }})</small>
+                  } @else if (trialsPerCase() > 1) {
+                    <small>Detecta flakiness e calcula pass&#64;{{ trialsPerCase() }} &amp; pass^{{ trialsPerCase() }}</small>
+                  } @else {
+                    <small>Modo padrão determinístico</small>
+                  }
+                </div>
+              </div>
+
               <label class="field">
                 <span>System Prompt</span>
                 <textarea
@@ -332,11 +405,11 @@
                   type="submit"
                   class="btn-primary btn-run"
                   [disabled]="!canTriggerEval()"
-                  [attr.aria-describedby]="unconfiguredSelectionNotice() ? 'eval-provider-status' : null"
+                  [attr.aria-describedby]="evalSubmitDescribedBy()"
                 >
                   @if (isRunningEval()) {
                     <span class="spinner" aria-hidden="true"></span>
-                    <span>Executando {{ selectedModel() }}...</span>
+                    <span>Executando {{ selectedModel() }}{{ trialsPerCase() > 1 ? ' (×' + trialsPerCase() + ')' : '' }}...</span>
                   } @else {
                     <span aria-hidden="true">▶</span>
                     <span>Rodar Avaliação</span>
@@ -379,6 +452,31 @@
               </div>
             </section>
 
+            @if ((run.trialsPerCase ?? 1) > 1) {
+              <section class="stat-rigor-strip" aria-label="Rigor estatístico multi-trial">
+                <div class="sr-metric">
+                  <span class="sr-label">pass&#64;{{ run.trialsPerCase }} (Capacidade)</span>
+                  <strong>{{ formatPercent(run.passAtKRate ?? run.passRate) }}</strong>
+                </div>
+                <div class="sr-metric">
+                  <span class="sr-label">pass^{{ run.trialsPerCase }} (Consistência)</span>
+                  <strong [class.bad]="(run.passAllKRate ?? run.passRate) < passRateGate" [class.ok]="(run.passAllKRate ?? run.passRate) >= passRateGate">
+                    {{ formatPercent(run.passAllKRate ?? run.passRate) }}
+                  </strong>
+                </div>
+                <div class="sr-metric">
+                  <span class="sr-label">Cenários Flaky</span>
+                  <strong [class.warn]="(run.flakyCaseCount ?? 0) > 0" [class.ok]="(run.flakyCaseCount ?? 0) === 0">
+                    {{ run.flakyCaseCount ?? 0 }} / {{ run.results.length }}
+                  </strong>
+                </div>
+                <div class="sr-metric">
+                  <span class="sr-label">Amostragem</span>
+                  <strong class="mono">k={{ run.trialsPerCase }} · temp={{ (run.temperature ?? 0).toFixed(1) }}</strong>
+                </div>
+              </section>
+            }
+
             <!-- Results List (Memoized View Models) -->
             <section class="results-section">
               <div class="results-header">
@@ -390,13 +488,20 @@
 
               <div class="results-list">
                 @for (res of resultViewModels(); track res.id) {
-                  <article class="result-item" [class.fail]="!res.passed">
+                  <article class="result-item" [class.fail]="!res.passed && !res.isFlaky" [class.flaky]="res.isFlaky">
                     <div class="result-head">
-                      <span class="pill" [class.pass]="res.passed" [class.fail]="!res.passed">
-                        {{ res.passed ? 'PASS' : 'FAIL' }}
+                      <span class="pill" [class.pass]="res.passed && !res.isFlaky" [class.fail]="!res.passed && !res.isFlaky" [class.flaky]="res.isFlaky">
+                        @if (res.isFlaky) {
+                          FLAKY ({{ res.passedTrials }}/{{ res.trialCount }})
+                        } @else {
+                          {{ res.passed ? 'PASS' : 'FAIL' }}
+                        }
                       </span>
                       <strong class="result-q">{{ res.question }}</strong>
                       <span class="result-meta">
+                        @if (res.trialCount > 1) {
+                          {{ res.passedTrials }}/{{ res.trialCount }} trials ·
+                        }
                         {{ res.latencyMs }}ms · {{ formatUsd(res.costUsd) }} · {{ res.totalTokens }} tokens
                       </span>
                     </div>
@@ -459,6 +564,17 @@
 
                     @if (isOutputExpanded(res.id)) {
                       <div class="result-expanded" [id]="'details-' + res.id">
+                        @if (res.trials.length > 1) {
+                          <div class="trials-strip">
+                            <span class="trials-strip-label">Execuções individuais ({{ res.passedTrials }}/{{ res.trialCount }}):</span>
+                            @for (t of res.trials; track t.trialIndex) {
+                              <span class="trial-chip" [class.pass]="t.passed" [class.fail]="!t.passed">
+                                #{{ t.trialIndex }} {{ t.passed ? 'PASS' : 'FAIL' }} · {{ t.latencyMs }}ms
+                              </span>
+                            }
+                          </div>
+                        }
+
                         @if (res.traceSteps.length > 0) {
                           <app-trace-tree [steps]="res.traceSteps" />
                         }
@@ -580,7 +696,12 @@
                   <tbody>
                     @for (item of runs(); track item.id) {
                       <tr (click)="openRunFromHistory(item.id)" [class.selected]="selectedRun()?.id === item.id">
-                        <td><strong>{{ item.promptVersion }}</strong></td>
+                        <td>
+                          <strong>{{ item.promptVersion }}</strong>
+                          @if ((item.trialsPerCase ?? 1) > 1) {
+                            <span class="pill flaky">k={{ item.trialsPerCase }}</span>
+                          }
+                        </td>
                         <td><code>{{ item.modelName }}</code></td>
                         <td>
                           <span

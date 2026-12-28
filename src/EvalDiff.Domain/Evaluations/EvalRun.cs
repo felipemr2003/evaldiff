@@ -4,16 +4,26 @@ namespace EvalDiff.Domain.Evaluations;
 
 public sealed class EvalRun : BaseEntity
 {
+    public const int MaxTrialsPerCase = 10;
+
     private readonly List<EvalCaseResult> _results = [];
 
     private EvalRun() { }
 
-    private EvalRun(Guid datasetId, string modelName, string promptVersion, string systemPrompt)
+    private EvalRun(
+        Guid datasetId,
+        string modelName,
+        string promptVersion,
+        string systemPrompt,
+        int trialsPerCase,
+        double temperature)
     {
         DatasetId = datasetId;
         ModelName = modelName;
         PromptVersion = promptVersion;
         SystemPrompt = systemPrompt;
+        TrialsPerCase = trialsPerCase;
+        Temperature = temperature;
         Status = EvalRunStatus.Pending;
     }
 
@@ -21,15 +31,26 @@ public sealed class EvalRun : BaseEntity
     public string ModelName { get; private set; } = string.Empty;
     public string PromptVersion { get; private set; } = string.Empty;
     public string SystemPrompt { get; private set; } = string.Empty;
+    public int TrialsPerCase { get; private set; } = 1;
+    public double Temperature { get; private set; }
     public EvalRunStatus Status { get; private set; }
     public double PassRate { get; private set; }
+    public double PassAtKRate { get; private set; }
+    public double PassAllKRate { get; private set; }
+    public int FlakyCaseCount { get; private set; }
     public decimal TotalCostUsd { get; private set; }
     public long P95LatencyMs { get; private set; }
     public string? FailureReason { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
     public IReadOnlyCollection<EvalCaseResult> Results => _results.AsReadOnly();
 
-    public static Result<EvalRun> Create(Guid datasetId, string modelName, string promptVersion, string systemPrompt)
+    public static Result<EvalRun> Create(
+        Guid datasetId,
+        string modelName,
+        string promptVersion,
+        string systemPrompt,
+        int trialsPerCase = 1,
+        double temperature = 0.0)
     {
         if (datasetId == Guid.Empty)
         {
@@ -46,6 +67,22 @@ public sealed class EvalRun : BaseEntity
             return Result.Failure<EvalRun>(Error.Validation("EvalRun.EmptyPromptVersion", "PromptVersion is required."));
         }
 
+        if (trialsPerCase is < 1 or > MaxTrialsPerCase)
+        {
+            return Result.Failure<EvalRun>(
+                Error.Validation(
+                    "EvalRun.InvalidTrialsPerCase",
+                    $"TrialsPerCase must be between 1 and {MaxTrialsPerCase}."));
+        }
+
+        if (!double.IsFinite(temperature) || temperature is < 0.0 or > 1.0)
+        {
+            return Result.Failure<EvalRun>(
+                Error.Validation(
+                    "EvalRun.InvalidTemperature",
+                    "Temperature must be a finite number between 0.0 and 1.0 for cross-provider compatibility."));
+        }
+
         var trimmedModel = modelName.Trim();
         if (trimmedModel.Length > 150)
         {
@@ -58,7 +95,13 @@ public sealed class EvalRun : BaseEntity
             return Result.Failure<EvalRun>(Error.Validation("EvalRun.PromptVersionTooLong", "PromptVersion must not exceed 100 characters."));
         }
 
-        return Result.Success(new EvalRun(datasetId, trimmedModel, trimmedVersion, systemPrompt ?? string.Empty));
+        return Result.Success(new EvalRun(
+            datasetId,
+            trimmedModel,
+            trimmedVersion,
+            systemPrompt ?? string.Empty,
+            trialsPerCase,
+            Math.Round(temperature, 4)));
     }
 
     public void MarkRunning()
@@ -75,12 +118,28 @@ public sealed class EvalRun : BaseEntity
 
         if (list.Count > 0)
         {
-            PassRate = Math.Round(list.Count(r => r.Passed) / (double)list.Count, 4);
+            // Mean empirical trial pass rate (unbiased pass@1 across all cases, unrounded per-case ratio)
+            PassRate = Math.Round(list.Average(r => r.PassedTrials / (double)Math.Max(1, r.TrialCount)), 4);
+            // Capability: fraction of cases that passed at least 1 trial (pass@k)
+            PassAtKRate = Math.Round(list.Count(r => r.PassedTrials >= 1) / (double)list.Count, 4);
+            // Reliability consistency: fraction of cases that passed ALL k trials (pass^k)
+            PassAllKRate = Math.Round(list.Count(r => r.Passed) / (double)list.Count, 4);
+            FlakyCaseCount = list.Count(r => r.IsFlaky);
+
             TotalCostUsd = list.Sum(r => r.CostUsd);
 
             var sortedLatencies = list.Select(r => r.LatencyMs).OrderBy(x => x).ToArray();
             var p95Index = (int)Math.Ceiling(0.95 * sortedLatencies.Length) - 1;
             P95LatencyMs = sortedLatencies[Math.Clamp(p95Index, 0, sortedLatencies.Length - 1)];
+        }
+        else
+        {
+            PassRate = 0.0;
+            PassAtKRate = 0.0;
+            PassAllKRate = 0.0;
+            FlakyCaseCount = 0;
+            TotalCostUsd = 0m;
+            P95LatencyMs = 0L;
         }
 
         Status = EvalRunStatus.Completed;

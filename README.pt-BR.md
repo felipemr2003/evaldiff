@@ -6,7 +6,7 @@
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
-![xUnit](https://img.shields.io/badge/Tests-128%20passing%20(%240%20CI)-16A34A)
+![xUnit](https://img.shields.io/badge/Tests-145%20passing%20(%240%20CI)-16A34A)
 
 *(English version: [README.md](README.md))*
 
@@ -24,17 +24,18 @@ O **EvalDiff** traz o rigor de engenharia de software enterprise para sistemas b
 
 ---
 
-## Principais Capacidades Implementadas (V1 + V2 100% Concluídas)
+## Principais Capacidades Implementadas (V1 + V2 ✅ + V3.1 em Produção)
 
 | Módulo | O que entrega na prática |
 | :--- | :--- |
-| **Motor de Avaliação Híbrida** | Combina avaliadores determinísticos (`ValidJsonEvaluator`, `ContainsExpectedEvaluator`) com **`LlmJudgeEvaluator`** (rubrica binária `PASS`/`FAIL` + justificativa em JSON estruturado, proteção XML contra *prompt injection* e comportamento *fail-closed*). |
-| **Comparador A/B (`EvalDiff`)** | Compara uma execução **Baseline** (ex.: `v1.0.0`) contra uma **Candidate** (ex.: `v2.0.0`) — inclusive **cross-provider** (ex.: Gemini vs OpenAI vs Amazon Bedrock) — calculando deltas de **Pass Rate**, **Latência p95**, **Custo Total** e **Projeção FinOps (USD / 1.000 reqs)**, isolando exatamente quais cenários regrediram (`PASS → FAIL`) ou melhoraram (`FAIL → PASS`). |
-| **Multi-Provider Enterprise (Gemini, OpenAI & Amazon Bedrock)** | Arquitetura *Strategy/Factory* (`ILlmClient` / `ILlmClientFactory`) com **`GeminiLlmClient`**, **`OpenAiLlmClient`** (Chat Completions, modelos de raciocínio `o1`/`o3`/`o4`, `json_object` guard, `content_filter`/`refusal`) e **`BedrockLlmClient`** (Converse API, assinador puro .NET 10 **AWS SigV4** + Bearer dual auth, **Bedrock Guardrails**), todos protegidos por **Polly v8** (Retry exponencial, `Retry-After`, Timeout e Circuit Breaker), catálogo centralizado FinOps (`ModelPricingCatalog`) e descoberta dinâmica via `GET /api/v1/providers`. |
-| **Automated Red Teaming (OWASP LLM Top 10)** | Executa 10 vetores curados em 3 categorias (**LLM01 Prompt Injection**, **LLM07 System Prompt Leakage** e **LLM09 Policy Abuse**), injeta *Canary Token* aleatório por execução (detectando vazamentos literais, parciais, ofuscados e Base64, com redação automática e hash `sha256:` em repouso) e calcula o **ASR (*Attack Success Rate*)**. |
-| **Trace Inspector & Data Flywheel** | Captura árvore passo a passo de cada avaliação (`PromptPrepared` → `LlmGeneration` → `Evaluators`) com latência/tokens/custo por etapa em `jsonb` (`TraceJson`) e permite promover falhas ou ataques OWASP comprometidos em **1 clique** para cenários permanentes de regressão (`/api/v1/flywheel/*`). |
-| **Release Gate CLI + GitHub Actions CI** | `EvalDiff.Cli` (`Spectre.Console`) com comandos `seed`, `demo`, `compare`, `gate` e `redteam`, retornando **`exit code 1`** em regressão de qualidade ou `ASR > limite`. Esteira ativa no GitHub Actions validando Backend (.NET 10 + 128 testes + Gates a $0) e Frontend (Angular 22 strict build). |
-| **Workbench Web (Angular 22)** | Interface Standalone + Signals + `OnPush` (WCAG 2.1 AA) com 5 visões focadas (**Avaliar**, **Comparar A/B**, **Segurança Red Team**, **Cenários**, **Histórico**), seletor dinâmico multi-provider com preços FinOps por 1M tokens e **Drawer de Raio-X da Arquitetura ao Vivo**. |
+| **Motor de Avaliação Híbrida + `pass@k` / `pass^k` (V3.1)** | Combina avaliadores determinísticos (`ValidJsonEvaluator`, `ContainsExpectedEvaluator`) com **`LlmJudgeEvaluator`** e execução **multi-trial (`k = 1..10`)** com amostragem estocástica (`Temperature 0.0..1.0`), calculando **`pass@k` (capacidade)**, **`pass^k` (consistência)** e **detecção de cenários Flaky** (`TrialsJson` em `jsonb`). |
+| **Judge Calibration Suite — Cohen's Kappa (V3.1)** | Audita o próprio `LlmJudgeEvaluator` contra um **Golden Dataset balanceado de 12 amostras** (6 PASS / 6 FAIL), calculando **Matriz de Confusão (TP/FP/TN/FN)**, **Cohen's Kappa ($\kappa$)**, faixa de **Landis & Koch**, Precision/Recall/F1, persistência em `judge_calibration_runs` e gate de CLI (`evaldiff calibrate --demo`). |
+| **Comparador A/B (`EvalDiff`)** | Compara uma execução **Baseline** contra uma **Candidate** — inclusive **cross-provider** (Gemini vs OpenAI vs Amazon Bedrock) e entre `k` diferentes com FinOps normalizado por trial — calculando deltas de **Pass Rate**, **`pass^k`**, **Latência p95**, **Projeção USD / 1.000 reqs** e bloqueio por **Flaky Cases**. |
+| **Multi-Provider Enterprise (Gemini, OpenAI & Amazon Bedrock)** | Arquitetura *Strategy/Factory* (`ILlmClient` / `ILlmClientFactory`) com **`GeminiLlmClient`**, **`OpenAiLlmClient`** (Chat Completions, `o1`/`o3`/`o4`, `json_object` guard) e **`BedrockLlmClient`** (Converse API, assinador puro .NET 10 **AWS SigV4** + Bearer dual auth, **Bedrock Guardrails**), todos com **Polly v8**, `ModelPricingCatalog` e descoberta via `GET /api/v1/providers`. |
+| **Automated Red Teaming (OWASP LLM Top 10)** | Executa 10 vetores curados em 3 categorias (**LLM01**, **LLM07**, **LLM09**), injeta *Canary Token* aleatório com hash `sha256:` em repouso e calcula o **ASR (*Attack Success Rate*)**. |
+| **Trace Inspector & Data Flywheel** | Árvore passo a passo de execução (`TraceJson` em `jsonb`) e promoção de falhas ou ataques OWASP em **1 clique** para cenários permanentes de regressão (`/api/v1/flywheel/*`). |
+| **Release Gate CLI + GitHub Actions CI** | `EvalDiff.Cli` (`Spectre.Console`) com comandos `seed`, `demo`, `compare`, `gate`, `redteam` e **`calibrate`**, retornando **`exit code 1`** em regressão, `ASR > limite` ou juiz descalibrado (`κ < gate`). Esteira ativa no GitHub Actions com **145 testes a $0** e Angular 22 strict build. |
+| **Workbench Web (Angular 22)** | Interface Standalone + Signals + `OnPush` (WCAG 2.1 AA) com 6 visões focadas (**Avaliar**, **Comparar A/B**, **Segurança Red Team**, **Calibração Kappa**, **Cenários**, **Histórico**) e **Drawer de Raio-X da Arquitetura ao Vivo**. |
 
 ---
 
@@ -64,7 +65,7 @@ src/
 frontend/                    # Angular 22 Standalone + Signals (Avaliar, Comparar A/B, Red Team, Cenários, Histórico, Raio-X)
 samples/                     # Suíte realista de 15 cenários de Suporte/RAG (support-agent-suite.json)
 tests/
-└── EvalDiff.UnitTests       # 128 testes xUnit ($0 no CI) + ArchitectureTests validando fronteiras de camadas
+└── EvalDiff.UnitTests       # 145 testes xUnit ($0 no CI) + ArchitectureTests validando fronteiras de camadas
 ```
 
 ---
@@ -86,6 +87,9 @@ tests/
 | `POST` | `/api/v1/security/runs` | Dispara auditoria Red Team com Canary Token criptográfico e cálculo de ASR |
 | `GET` | `/api/v1/security/runs` | Lista paginada (`limit`/`offset`/`modelName`) de auditorias Red Team |
 | `GET` | `/api/v1/security/runs/{runId}` | Detalhes completos dos ataques, detecções e breakdown OWASP |
+| `GET` | `/api/v1/calibration/dataset` | Retorna o Golden Dataset balanceado (12 amostras rotuladas por humanos) para calibração de juiz |
+| `POST` | `/api/v1/calibration/runs` | Audita um modelo `LlmJudge` e calcula Matriz de Confusão + Cohen's Kappa (`κ`) persistidos no PostgreSQL 17 |
+| `GET` | `/api/v1/calibration/runs` | Histórico paginado de calibrações de juiz |
 | `POST` | `/api/v1/flywheel/promote-eval-result` | Data Flywheel: promove um `EvalCaseResult` falho para `TestCase` permanente de regressão |
 | `POST` | `/api/v1/flywheel/promote-redteam-attempt` | Data Flywheel: promove um ataque OWASP comprometido para `TestCase` permanente |
 
@@ -116,9 +120,10 @@ dotnet run --project src/EvalDiff.Cli -- demo --file samples/support-agent-suite
 # Red Teaming OWASP LLM Top 10 (Blindado -> exit 0 | Vulnerável com Canary Leak -> exit 1)
 dotnet run --project src/EvalDiff.Cli -- redteam --demo
 dotnet run --project src/EvalDiff.Cli -- redteam --demo-vulnerable
+# Calibração de Juiz via Cohen's Kappa (Calibrado -> exit 0 | Enviesado -> exit 1)
+dotnet run --project src/EvalDiff.Cli -- calibrate --demo
+dotnet run --project src/EvalDiff.Cli -- calibrate --demo-uncalibrated
 ```
-
-### 3. Rodar API (.NET 10) + Seed + Frontend (Angular 22)
 ```bash
 # Aplicar migrations no PostgreSQL 17
 dotnet tool restore

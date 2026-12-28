@@ -4,17 +4,21 @@ import { firstValueFrom } from 'rxjs';
 import {
   AddTestCaseCommand,
   AttackVectorDto,
+  CalibrationDatasetDto,
   CreateDatasetCommand,
   DatasetDetailDto,
   DatasetDto,
   EvalRunDto,
   EvalRunSummaryDto,
   FlywheelPromotionDto,
+  JudgeCalibrationRunDto,
+  PagedCalibrationRunsDto,
   PagedRedTeamRunsDto,
   PromoteEvalResultCommand,
   PromoteRedTeamAttemptCommand,
   ProviderCatalogDto,
   RedTeamRunDto,
+  RunCalibrationCommand,
   RunComparisonDto,
   TestCaseDto,
   TriggerEvalRunCommand,
@@ -229,25 +233,80 @@ export class EvalDiffApiService {
   triggerEvalRun(command: TriggerEvalRunCommand): Promise<EvalRunDto> {
     const providerLabel = resolveProviderLabel(command.modelName);
     const judgeLabel = command.judgeModel?.trim() || 'padrão do servidor';
+    const k = command.trialsPerCase ?? 1;
+    const trialSuffix = k > 1 ? ` · k=${k} trials (temp ${command.temperature ?? 0})` : '';
     return this.tracedCall(
       {
         method: 'POST',
         path: '/api/v1/runs',
-        actionTitle: `Rodar Avaliação (${command.modelName})`,
-        explanation: `Executando todos os Test Cases em paralelo (SemaphoreSlim) contra ${command.modelName} + Juiz (${judgeLabel})...`,
+        actionTitle: `Rodar Avaliação (${command.modelName}${k > 1 ? ` ×${k}` : ''})`,
+        explanation: `Executando Test Cases em paralelo (SemaphoreSlim) contra ${command.modelName}${trialSuffix} + Juiz (${judgeLabel})...`,
         usedLayers: ['api', 'application', 'provider', 'evaluators', 'postgres'],
         layerDetails: {
           api: 'POST /api/v1/runs -> IRunDispatcher',
-          application: 'EvaluationService + SemaphoreSlim(5)',
+          application: `EvaluationService + SemaphoreSlim${k > 1 ? ` (pass@${k} / pass^${k})` : ''}`,
           provider: providerLabel,
           evaluators: `ValidJson + ContainsExpected + LlmJudge (${judgeLabel})`,
-          postgres: 'INSERT eval_runs + eval_case_results (jsonb)'
+          postgres: 'INSERT eval_runs + eval_case_results (TrialsJson + TraceJson jsonb)'
         },
         requestPayload: command
       },
       () => firstValueFrom(this.http.post<EvalRunDto>('/api/v1/runs', command, { observe: 'response' })),
       (res) =>
-        `Avaliação concluída! ${res.results.length} caso(s) executados em ${res.modelName} | Pass Rate: ${(res.passRate * 100).toFixed(0)}% | Custo: $${res.totalCostUsd.toFixed(6)} | Gravado no PostgreSQL 17.`
+        `Avaliação concluída! ${res.results.length} caso(s)${(res.trialsPerCase ?? 1) > 1 ? ` × ${res.trialsPerCase} trials (pass^${res.trialsPerCase}: ${((res.passAllKRate ?? res.passRate) * 100).toFixed(0)}%, flaky: ${res.flakyCaseCount ?? 0})` : ''} | Pass Rate: ${(res.passRate * 100).toFixed(0)}% | Custo: $${res.totalCostUsd.toFixed(6)}`
+    );
+  }
+
+  getCalibrationDataset(): Promise<CalibrationDatasetDto> {
+    return firstValueFrom(this.http.get<CalibrationDatasetDto>('/api/v1/calibration/dataset'));
+  }
+
+  listCalibrationRuns(limit = 20, offset = 0): Promise<PagedCalibrationRunsDto> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    return firstValueFrom(this.http.get<PagedCalibrationRunsDto>(`/api/v1/calibration/runs?${params.toString()}`));
+  }
+
+  getCalibrationRunById(runId: string): Promise<JudgeCalibrationRunDto> {
+    const encodedId = encodeURIComponent(runId);
+    return this.tracedCall(
+      {
+        method: 'GET',
+        path: `/api/v1/calibration/runs/${encodedId}`,
+        actionTitle: 'Carregar Calibração de Juiz',
+        explanation: 'CalibrationEndpoints -> CalibrationService -> SELECT judge_calibration_runs.',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'GET /api/v1/calibration/runs/{id}',
+          application: 'CalibrationService.GetRunByIdAsync()',
+          postgres: 'SELECT judge_calibration_runs (SamplesJson jsonb)'
+        }
+      },
+      () => firstValueFrom(this.http.get<JudgeCalibrationRunDto>(`/api/v1/calibration/runs/${encodedId}`, { observe: 'response' })),
+      (res) => `Calibração "${res.judgeModel}" carregada: κ = ${res.cohensKappa.toFixed(4)} (${res.agreementBand}).`
+    );
+  }
+
+  runJudgeCalibration(command: RunCalibrationCommand): Promise<JudgeCalibrationRunDto> {
+    const providerLabel = resolveProviderLabel(command.judgeModel);
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: '/api/v1/calibration/runs',
+        actionTitle: `Calibrar Juiz (${command.judgeModel})`,
+        explanation: `Executando 12 amostras Golden (6 PASS / 6 FAIL) contra LlmJudgeEvaluator (${command.judgeModel}) e calculando Cohen's Kappa...`,
+        usedLayers: ['api', 'application', 'provider', 'evaluators', 'postgres'],
+        layerDetails: {
+          api: 'POST /api/v1/calibration/runs',
+          application: 'CalibrationService + CohenKappaCalculator',
+          provider: providerLabel,
+          evaluators: `LlmJudgeEvaluator (${command.judgeModel})`,
+          postgres: 'INSERT INTO judge_calibration_runs (SamplesJson jsonb)'
+        },
+        requestPayload: command
+      },
+      () => firstValueFrom(this.http.post<JudgeCalibrationRunDto>('/api/v1/calibration/runs', command, { observe: 'response' })),
+      (res) =>
+        `Calibração concluída! κ = ${res.cohensKappa.toFixed(4)} (${res.agreementBand}) · TP=${res.truePositives} FP=${res.falsePositives} TN=${res.trueNegatives} FN=${res.falseNegatives} · Gate: ${res.passedCalibrationGate ? 'APROVADO' : 'BLOQUEADO'}.`
     );
   }
 

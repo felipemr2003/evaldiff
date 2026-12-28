@@ -85,7 +85,7 @@ public sealed class LlmJudgeEvaluator(
             var judgeResponse = await clientResult.Value.CompleteAsync(judgeRequest, cancellationToken);
             return ParseJudgeResponse(judgeResponse);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return new EvalVerdict(Name, false, "LLM Judge provider request failed (fail-closed).");
         }

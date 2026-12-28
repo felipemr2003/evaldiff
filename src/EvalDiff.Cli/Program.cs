@@ -26,6 +26,7 @@ return command switch
     "compare" => await RunCompareOrGateAsync(args[1..], enforceGate: false),
     "gate" => await RunCompareOrGateAsync(args[1..], enforceGate: true),
     "redteam" => await RedTeamCommand.ExecuteAsync(args[1..]),
+    "calibrate" => await CalibrateCommand.ExecuteAsync(args[1..]),
     "--help" or "-h" or "help" => PrintUsage(),
     _ => PrintUnknownCommand(command)
 };
@@ -37,10 +38,12 @@ static int PrintUsage()
     AnsiConsole.MarkupLine("  evaldiff seed    [[--api-url http://localhost:5026]] [[--file samples/support-agent-suite.json]]");
     AnsiConsole.MarkupLine("  evaldiff demo    [[--file samples/support-agent-suite.json]] [[--simulate-regression]]");
     AnsiConsole.MarkupLine("  evaldiff compare --api-url <url> --baseline <guid> --candidate <guid>");
-    AnsiConsole.MarkupLine("  evaldiff gate    --api-url <url> --baseline <guid> --candidate <guid> [[--max-pass-rate-drop 0.05]] [[--max-regressions 0]] [[--max-p95-increase-pct 25]] [[--max-cost-increase-pct 20]]");
-    AnsiConsole.MarkupLine("  evaldiff gate    --demo | --demo-regression   [grey](zero-cost local offline gate demonstration)[/]");
-    AnsiConsole.MarkupLine("  evaldiff redteam --model <name> [[--api-url http://localhost:5026]] [[--max-asr 0.0]]");
-    AnsiConsole.MarkupLine("  evaldiff redteam --demo | --demo-vulnerable   [grey](zero-cost OWASP Red Teaming demonstration)[/]");
+    AnsiConsole.MarkupLine("  evaldiff gate      --api-url <url> --baseline <guid> --candidate <guid> [[--max-pass-rate-drop 0.05]] [[--max-regressions 0]] [[--max-flaky-cases 0]] [[--min-pass-all-k 0.9]]");
+    AnsiConsole.MarkupLine("  evaldiff gate      --demo | --demo-regression   [grey](zero-cost local offline gate demonstration)[/]");
+    AnsiConsole.MarkupLine("  evaldiff redteam   --model <name> [[--api-url http://localhost:5026]] [[--max-asr 0.0]]");
+    AnsiConsole.MarkupLine("  evaldiff redteam   --demo | --demo-vulnerable   [grey](zero-cost OWASP Red Teaming demonstration)[/]");
+    AnsiConsole.MarkupLine("  evaldiff calibrate --judge-model <name> [[--api-url http://localhost:5026]] [[--min-kappa 0.70]]");
+    AnsiConsole.MarkupLine("  evaldiff calibrate --demo | --demo-uncalibrated [grey](zero-cost Cohen's Kappa judge calibration)[/]");
     return 0;
 }
 
@@ -140,7 +143,9 @@ static async Task<int> RunCompareOrGateAsync(string[] rawArgs, bool enforceGate)
     if (!TryAddDoubleThreshold(parsed, "max-pass-rate-drop", "maxPassRateDrop", queryParts) ||
         !TryAddIntThreshold(parsed, "max-regressions", "maxRegressions", queryParts) ||
         !TryAddDoubleThreshold(parsed, "max-p95-increase-pct", "maxP95LatencyIncreasePct", queryParts) ||
-        !TryAddDecimalThreshold(parsed, "max-cost-increase-pct", "maxCostIncreasePct", queryParts))
+        !TryAddDecimalThreshold(parsed, "max-cost-increase-pct", "maxCostIncreasePct", queryParts) ||
+        !TryAddIntThreshold(parsed, "max-flaky-cases", "maxFlakyCases", queryParts) ||
+        !TryAddDoubleThreshold(parsed, "min-pass-all-k", "minPassAllKRate", queryParts))
     {
         return 1;
     }

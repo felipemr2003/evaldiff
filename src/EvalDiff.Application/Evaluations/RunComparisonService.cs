@@ -114,7 +114,10 @@ public sealed class RunComparisonService(
                 BaselineCostUsd: baseRes?.CostUsd,
                 CandidateCostUsd: candRes?.CostUsd,
                 BaselineVerdictsJson: baseRes?.VerdictsJson,
-                CandidateVerdictsJson: candRes?.VerdictsJson));
+                CandidateVerdictsJson: candRes?.VerdictsJson,
+                BaselineTrialPassRate: baseRes?.TrialPassRate,
+                CandidateTrialPassRate: candRes?.TrialPassRate,
+                CandidateIsFlaky: candRes?.IsFlaky));
         }
 
         var orderedCases = caseDiffs
@@ -130,6 +133,8 @@ public sealed class RunComparisonService(
         var removedCount = orderedCases.Count(c => c.Status == CaseDiffStatus.Removed);
 
         var passRateDelta = Math.Round(candidate.PassRate - baseline.PassRate, 4);
+        var passAllKDelta = Math.Round(candidate.PassAllKRate - baseline.PassAllKRate, 4);
+        var passAtKDelta = Math.Round(candidate.PassAtKRate - baseline.PassAtKRate, 4);
         var p95DeltaMs = candidate.P95LatencyMs - baseline.P95LatencyMs;
         var costDeltaUsd = Math.Round(candidate.TotalCostUsd - baseline.TotalCostUsd, 8, MidpointRounding.AwayFromZero);
 
@@ -157,7 +162,10 @@ public sealed class RunComparisonService(
             Gate: gate,
             Regressions: regressions,
             Improvements: improvements,
-            AllCases: orderedCases);
+            AllCases: orderedCases,
+            PassAllKDelta: passAllKDelta,
+            PassAtKDelta: passAtKDelta,
+            CandidateFlakyCaseCount: candidate.FlakyCaseCount);
     }
 
     private static Result ValidatePolicy(ReleaseGatePolicy policy)
@@ -184,6 +192,18 @@ public sealed class RunComparisonService(
         {
             return Result.Failure(
                 Error.Validation("ReleaseGate.InvalidCostThreshold", "MaxCostIncreasePct cannot be negative."));
+        }
+
+        if (policy.MaxFlakyCases is < 0)
+        {
+            return Result.Failure(
+                Error.Validation("ReleaseGate.InvalidFlakyThreshold", "MaxFlakyCases cannot be negative."));
+        }
+
+        if (policy.MinPassAllKRate is { } minPassAllK && (!double.IsFinite(minPassAllK) || minPassAllK is < 0.0 or > 1.0))
+        {
+            return Result.Failure(
+                Error.Validation("ReleaseGate.InvalidMinPassAllKRate", "MinPassAllKRate must be a finite number between 0.0 and 1.0."));
         }
 
         return Result.Success();
@@ -213,17 +233,20 @@ public sealed class RunComparisonService(
 
         if (policy.MaxP95LatencyIncreasePct.HasValue)
         {
-            var maxLatencyPct = (decimal)policy.MaxP95LatencyIncreasePct.Value;
+            var maxLatencyPctDouble = policy.MaxP95LatencyIncreasePct.Value;
             if (baseline.P95LatencyMs == 0)
             {
                 if (candidate.P95LatencyMs > 0)
                 {
                     violations.Add(
-                        $"p95 latency increased from 0ms to {candidate.P95LatencyMs}ms, exceeding max allowed ({maxLatencyPct:F1}%).");
+                        $"p95 latency increased from 0ms to {candidate.P95LatencyMs}ms, exceeding max allowed ({maxLatencyPctDouble:F1}%).");
                 }
             }
-            else
+            else if (maxLatencyPctDouble <= 1e18)
             {
+                // Use exact decimal arithmetic to avoid IEEE-754 drift (e.g. 0.14 * 100.0 == 14.000000000000002)
+                // while safely guarding against OverflowException on huge double thresholds (e.g. 1e30).
+                var maxLatencyPct = (decimal)maxLatencyPctDouble;
                 var latencyIncreasePct = ((decimal)(candidate.P95LatencyMs - baseline.P95LatencyMs) / baseline.P95LatencyMs) * 100m;
                 if (latencyIncreasePct > maxLatencyPct)
                 {
@@ -235,23 +258,45 @@ public sealed class RunComparisonService(
 
         if (policy.MaxCostIncreasePct.HasValue)
         {
-            if (baseline.TotalCostUsd == 0m)
+            // Compare unrounded per-trial cost whenever total executed trials differ (different k OR dataset growth)
+            // so 4-decimal display rounding or added test cases never distort the FinOps Release Gate.
+            var baseTotalTrials = Math.Max(1, baseline.Results.Sum(r => Math.Max(1, r.TrialCount)));
+            var candTotalTrials = Math.Max(1, candidate.Results.Sum(r => Math.Max(1, r.TrialCount)));
+            var usePerTrial = baseTotalTrials != candTotalTrials;
+
+            var baseCost = usePerTrial ? baseline.TotalCostUsd / baseTotalTrials : baseline.TotalCostUsd;
+            var candCost = usePerTrial ? candidate.TotalCostUsd / candTotalTrials : candidate.TotalCostUsd;
+            var costLabel = usePerTrial ? "Normalized cost/trial" : "Total cost";
+
+            if (baseCost == 0m)
             {
-                if (candidate.TotalCostUsd > 0m)
+                if (candCost > 0m)
                 {
                     violations.Add(
-                        $"Total cost increased from $0.000000 to ${candidate.TotalCostUsd:F6}, exceeding max allowed ({policy.MaxCostIncreasePct.Value:F1}%).");
+                        $"{costLabel} increased from $0.000000 to ${candCost:F6}, exceeding max allowed ({policy.MaxCostIncreasePct.Value:F1}%).");
                 }
             }
             else
             {
-                var costIncreasePct = ((candidate.TotalCostUsd - baseline.TotalCostUsd) / baseline.TotalCostUsd) * 100m;
+                var costIncreasePct = ((candCost - baseCost) / baseCost) * 100m;
                 if (costIncreasePct > policy.MaxCostIncreasePct.Value)
                 {
                     violations.Add(
-                        $"Total cost increased by {costIncreasePct:F1}% (${baseline.TotalCostUsd:F6} -> ${candidate.TotalCostUsd:F6}), exceeding max allowed ({policy.MaxCostIncreasePct.Value:F1}%).");
+                        $"{costLabel} increased by {costIncreasePct:F1}% (${baseCost:F6} -> ${candCost:F6}), exceeding max allowed ({policy.MaxCostIncreasePct.Value:F1}%).");
                 }
             }
+        }
+
+        if (policy.MaxFlakyCases.HasValue && candidate.FlakyCaseCount > policy.MaxFlakyCases.Value)
+        {
+            violations.Add(
+                $"Detected {candidate.FlakyCaseCount} flaky case(s), exceeding max allowed ({policy.MaxFlakyCases.Value}).");
+        }
+
+        if (policy.MinPassAllKRate.HasValue && candidate.PassAllKRate < policy.MinPassAllKRate.Value)
+        {
+            violations.Add(
+                $"Consistency pass^{candidate.TrialsPerCase} is {candidate.PassAllKRate * 100:F1}%, below minimum required ({policy.MinPassAllKRate.Value * 100:F1}%).");
         }
 
         return new ReleaseGateEvaluationDto(violations.Count == 0, violations);
@@ -286,7 +331,9 @@ public sealed class RunComparisonService(
             return 0m;
         }
 
-        return Math.Round((run.TotalCostUsd / run.Results.Count) * 1000m, 4, MidpointRounding.AwayFromZero);
+        // Normalize by total executed trials so multi-trial k>1 runs still project cost per 1,000 single requests.
+        var totalTrials = run.Results.Sum(r => Math.Max(1, r.TrialCount));
+        return Math.Round((run.TotalCostUsd / Math.Max(1, totalTrials)) * 1000m, 4, MidpointRounding.AwayFromZero);
     }
 
     private static EvalRunSummaryDto ToSummary(EvalRun run) =>
@@ -300,5 +347,10 @@ public sealed class RunComparisonService(
             run.TotalCostUsd,
             run.P95LatencyMs,
             run.CreatedAt,
-            run.CompletedAt);
+            run.CompletedAt,
+            run.TrialsPerCase,
+            run.Temperature,
+            run.PassAtKRate,
+            run.PassAllKRate,
+            run.FlakyCaseCount);
 }

@@ -46,6 +46,8 @@ public sealed class EvalRunEndpoints : IEndpointModule
         int? maxRegressions,
         double? maxP95LatencyIncreasePct,
         decimal? maxCostIncreasePct,
+        int? maxFlakyCases,
+        double? minPassAllKRate,
         IRunComparisonService comparisonService,
         CancellationToken cancellationToken)
     {
@@ -53,7 +55,9 @@ public sealed class EvalRunEndpoints : IEndpointModule
             MaxPassRateDrop: maxPassRateDrop ?? 0.05,
             MaxRegressions: maxRegressions ?? 0,
             MaxP95LatencyIncreasePct: maxP95LatencyIncreasePct,
-            MaxCostIncreasePct: maxCostIncreasePct);
+            MaxCostIncreasePct: maxCostIncreasePct,
+            MaxFlakyCases: maxFlakyCases,
+            MinPassAllKRate: minPassAllKRate);
 
         var result = await comparisonService.CompareRunsAsync(baselineId, candidateId, policy, cancellationToken);
         return result.IsFailure
