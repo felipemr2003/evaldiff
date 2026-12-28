@@ -1,0 +1,27 @@
+# Git & IDE
+.git
+.gitignore
+.github
+.vs
+.vscode
+*.user
+*.suo
+
+# Build artifacts & caches
+**/bin
+**/obj
+**/TestResults
+frontend/node_modules
+frontend/dist
+frontend/.angular
+
+# Local secrets & overrides
+.env
+.env.*
+!.env.example
+src/EvalDiff.Api/EvalDiff.Api.http
+
+# Docs & non-runtime files
+docs
+tests
+*.md

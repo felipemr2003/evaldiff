@@ -1,21 +1,78 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     container_name: evaldiff-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-evaldiff_dev_change_me}
       POSTGRES_DB: ${POSTGRES_DB:-evaldiff}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Bound to localhost:5433 by default so it never collides with a local PostgreSQL 17 on 5432
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - evaldiff_pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-pgvector.sql:/docker-entrypoint-initdb.d/01-init-pgvector.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d evaldiff"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: .
+      dockerfile: src/EvalDiff.Api/Dockerfile
+    container_name: evaldiff-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Database__AutoMigrate: "true"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-evaldiff};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-evaldiff_dev_change_me}"
+      # Optional real LLM provider credentials (leave blank to run zero-cost Fake providers + LocalHash embeddings)
+      Providers__Gemini__ApiKey: ${GEMINI_API_KEY:-}
+      Providers__OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+      Providers__Bedrock__Region: ${AWS_REGION:-us-east-1}
+      Providers__Bedrock__BearerToken: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      Providers__Bedrock__AccessKeyId: ${AWS_ACCESS_KEY_ID:-}
+      Providers__Bedrock__SecretAccessKey: ${AWS_SECRET_ACCESS_KEY:-}
+      Embeddings__Provider: ${EMBEDDINGS_PROVIDER:-LocalHash}
+    ports:
+      - "127.0.0.1:${API_PORT:-5026}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: evaldiff-frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-4200}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   evaldiff_pgdata:
