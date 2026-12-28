@@ -623,6 +623,7 @@ public sealed class EvaluationService(
         evaluatorName switch
         {
             "LlmJudge" => Summarize(testCase.ExpectedContext ?? string.Empty, 180),
+            "SemanticSimilarity" => Summarize(testCase.ExpectedContext ?? string.Empty, 180),
             "ContainsExpected" => Summarize(testCase.ExpectedOutput ?? string.Empty, 120),
             "ValidJson" => "RequireValidJson = true",
             _ => Summarize(testCase.ExpectedOutput ?? testCase.ExpectedContext ?? evaluatorName, 120)

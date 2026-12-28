@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-and-release-gate:
     name: Backend (.NET 10) & Release Gate
@@ -37,6 +44,9 @@ jobs:
 
       - name: Run EvalDiff CLI Cohen's Kappa Judge Calibration gate ($0)
         run: dotnet run --no-build --configuration Release --project src/EvalDiff.Cli -- calibrate --demo
+
+      - name: Run EvalDiff CLI Hybrid RAG Diagnostics gate ($0)
+        run: dotnet run --no-build --configuration Release --project src/EvalDiff.Cli -- rag --demo
 
   frontend-build:
     name: Frontend (Angular 22)

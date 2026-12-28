@@ -487,8 +487,8 @@
     padding: 14px 16px;
     gap: 12px;
   }
-  .sidebar-nav { flex-direction: row; flex-wrap: wrap; }
-  .nav-item { width: auto; flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+  .sidebar-nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+  .nav-item { width: auto; flex: 0 0 auto; justify-content: center; white-space: nowrap; }
   .nav-text { flex: initial; }
   .sidebar-footer { margin-top: 0; padding-top: 8px; }
   .run-form-row { grid-template-columns: 1fr; }

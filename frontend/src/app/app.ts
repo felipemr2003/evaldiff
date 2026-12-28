@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   DatasetDetailDto,
@@ -8,6 +8,7 @@ import {
   EvalTraceStep,
   EvalTrialResultDto,
   FALLBACK_PROVIDERS,
+  FailureClusteringReportDto,
   NormalizedEvalVerdict,
   ProviderDescriptor,
   ProviderSelectGroup,
@@ -23,13 +24,14 @@ import { EvalDiffApiService, extractApiErrorMessage } from './core/services/eval
 import { PipelineXrayService } from './core/services/pipeline-xray.service';
 import { CalibrationComponent } from './features/calibration/calibration.component';
 import { PipelineXrayComponent } from './features/pipeline-xray/pipeline-xray.component';
+import { RagDiagnosticsComponent } from './features/rag-diagnostics/rag-diagnostics.component';
 import { RedTeamComponent } from './features/red-team/red-team.component';
 import { RunCompareComponent } from './features/run-compare/run-compare.component';
 import { TelemetryComponent } from './features/telemetry/telemetry.component';
 import { ModalDialogComponent } from './shared/modal-dialog.component';
 import { TraceTreeComponent } from './shared/trace-tree.component';
 
-type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'calibration' | 'telemetry' | 'cases' | 'history';
+type ActiveView = 'evaluate' | 'compare' | 'redteam' | 'calibration' | 'telemetry' | 'rag' | 'cases' | 'history';
 
 interface ResultViewModel {
   id: string;
@@ -72,6 +74,7 @@ const MAX_TOTAL_TRIALS_PER_ASYNC_RUN = 1000;
     RedTeamComponent,
     CalibrationComponent,
     TelemetryComponent,
+    RagDiagnosticsComponent,
     ModalDialogComponent,
     TraceTreeComponent
   ],
@@ -84,6 +87,7 @@ export class App implements OnInit, OnDestroy {
 
   private datasetLoadSeq = 0;
   private runLoadSeq = 0;
+  private clusterLoadSeq = 0;
   private asyncPollTimer: ReturnType<typeof setTimeout> | null = null;
   private asyncPollToken = 0;
 
@@ -107,6 +111,11 @@ export class App implements OnInit, OnDestroy {
   readonly isRunningEval = signal(false);
   readonly isEnqueuingAsync = signal(false);
   readonly isCancellingRun = signal(false);
+  readonly isLoadingClusters = signal(false);
+  readonly failureClusterReport = signal<FailureClusteringReportDto | null>(null);
+  readonly clusterError = signal<string | null>(null);
+  readonly clusterStatusAnnouncement = signal('');
+  readonly clusterBtnRef = viewChild<ElementRef<HTMLButtonElement>>('clusterBtn');
 
   readonly errorBanner = signal<string | null>(null);
   readonly successBanner = signal<string | null>(null);
@@ -265,11 +274,22 @@ export class App implements OnInit, OnDestroy {
     return status === 'Pending' || status === 'Running';
   });
 
+  readonly failedCaseCount = computed(() =>
+    (this.selectedRun()?.results ?? []).filter((r) => !r.passed).length
+  );
+
+  readonly isFormBusy = computed(
+    () =>
+      this.isRunningEval() ||
+      this.isEnqueuingAsync() ||
+      this.isLoadingDataset() ||
+      this.isLoadingRun()
+  );
+
   private readonly canTriggerBase = computed(() => {
     const ds = this.selectedDataset();
     return (
-      !this.isRunningEval() &&
-      !this.isEnqueuingAsync() &&
+      !this.isFormBusy() &&
       !this.unconfiguredSelectionNotice() &&
       !this.isTemperatureInvalid() &&
       Boolean(ds && ds.testCases.length > 0) &&
@@ -363,9 +383,11 @@ export class App implements OnInit, OnDestroy {
       if (targetId) {
         await this.selectDataset(targetId);
       } else {
+        this.runLoadSeq++;
         this.selectedDataset.set(null);
         this.runs.set([]);
         this.selectedRun.set(null);
+        this.clearFailureClusters();
       }
     } catch (err) {
       this.apiHealthy.set(false);
@@ -376,8 +398,11 @@ export class App implements OnInit, OnDestroy {
   }
 
   async selectDataset(datasetId: string): Promise<void> {
-    if (!datasetId || this.isRunningEval()) return;
+    if (!datasetId || this.isRunningEval() || this.isEnqueuingAsync()) return;
     this.stopAsyncPolling();
+    this.runLoadSeq++;
+    this.selectedRun.set(null);
+    this.clearFailureClusters();
 
     const seq = ++this.datasetLoadSeq;
     this.isLoadingDataset.set(true);
@@ -398,6 +423,7 @@ export class App implements OnInit, OnDestroy {
       } else {
         this.runLoadSeq++;
         this.selectedRun.set(null);
+        this.clearFailureClusters();
       }
     } catch (err) {
       if (seq !== this.datasetLoadSeq) return;
@@ -614,6 +640,9 @@ export class App implements OnInit, OnDestroy {
 
     const judgeModel = this.selectedJudgeModel().trim() || null;
 
+    this.stopAsyncPolling();
+    this.runLoadSeq++;
+    this.clearFailureClusters();
     this.isRunningEval.set(true);
     this.errorBanner.set(null);
 
@@ -630,6 +659,7 @@ export class App implements OnInit, OnDestroy {
 
       if (this.selectedDataset()?.id === dataset.id) {
         this.selectedRun.set(run);
+        this.clearFailureClusters();
         this.expandedOutputIds.set(new Set());
         if (run.status === 'Pending' || run.status === 'Running') {
           this.startAsyncPolling(run.id, dataset.id);
@@ -665,6 +695,9 @@ export class App implements OnInit, OnDestroy {
     const systemPrompt = this.systemPrompt().trim();
     const judgeModel = this.selectedJudgeModel().trim() || null;
 
+    this.stopAsyncPolling();
+    this.runLoadSeq++;
+    this.clearFailureClusters();
     this.isEnqueuingAsync.set(true);
     this.errorBanner.set(null);
 
@@ -681,6 +714,7 @@ export class App implements OnInit, OnDestroy {
 
       if (this.selectedDataset()?.id === dataset.id) {
         this.selectedRun.set(queued);
+        this.clearFailureClusters();
         this.expandedOutputIds.set(new Set());
         this.successBanner.set(`Job enfileirado (HTTP 202 Accepted) no worker assíncrono — acompanhando conclusão...`);
         this.startAsyncPolling(queued.id, dataset.id);
@@ -779,8 +813,8 @@ export class App implements OnInit, OnDestroy {
   }
 
   async openRunFromHistory(runId: string): Promise<void> {
-    await this.loadRun(runId);
     this.activeView.set('evaluate');
+    await this.loadRun(runId);
   }
 
   private async loadRun(runId: string): Promise<void> {
@@ -793,6 +827,7 @@ export class App implements OnInit, OnDestroy {
       const detail = await this.api.getRunById(runId);
       if (seq !== this.runLoadSeq) return;
       this.selectedRun.set(detail);
+      this.clearFailureClusters();
       this.expandedOutputIds.set(new Set());
       if (detail.status === 'Pending' || detail.status === 'Running') {
         this.startAsyncPolling(detail.id, detail.datasetId);
@@ -807,6 +842,50 @@ export class App implements OnInit, OnDestroy {
         this.isLoadingRun.set(false);
       }
     }
+  }
+
+  private clearFailureClusters(): void {
+    this.clusterLoadSeq++;
+    this.failureClusterReport.set(null);
+    this.clusterError.set(null);
+    this.isLoadingClusters.set(false);
+  }
+
+  hideFailureClusters(): void {
+    this.failureClusterReport.set(null);
+    this.clusterStatusAnnouncement.set('Painel de clusters de falhas ocultado.');
+    queueMicrotask(() => this.clusterBtnRef()?.nativeElement.focus());
+  }
+
+  async loadFailureClusters(): Promise<void> {
+    const run = this.selectedRun();
+    if (!run || this.failedCaseCount() === 0 || this.isLoadingClusters() || this.isFormBusy()) return;
+
+    const seq = ++this.clusterLoadSeq;
+    this.isLoadingClusters.set(true);
+    this.clusterError.set(null);
+    this.clusterStatusAnnouncement.set('Agrupando falhas por similaridade semântica...');
+
+    try {
+      const report = await this.api.getRunFailureClusters(run.id, 0.45);
+      if (seq !== this.clusterLoadSeq || this.selectedRun()?.id !== run.id) return;
+      this.failureClusterReport.set(report);
+      this.clusterStatusAnnouncement.set(
+        `Agrupamento concluído: ${report.clusters.length} padrão(ões) encontrado(s) em ${report.totalFailedCases} falha(s).`
+      );
+    } catch (err) {
+      if (seq !== this.clusterLoadSeq || this.selectedRun()?.id !== run.id) return;
+      this.clusterError.set(extractApiErrorMessage(err, 'Erro ao agrupar falhas por similaridade semântica.'));
+    } finally {
+      if (seq === this.clusterLoadSeq) {
+        this.isLoadingClusters.set(false);
+      }
+    }
+  }
+
+  formatSharePct(value: number | null | undefined): string {
+    const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+    return `${n.toFixed(1)}%`;
   }
 
   toggleOutput(resultId: string): void {
