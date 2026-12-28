@@ -8,8 +8,10 @@ import {
   CreateDatasetCommand,
   DatasetDetailDto,
   DatasetDto,
+  DiagnoseRagQueryCommand,
   EvalRunDto,
   EvalRunSummaryDto,
+  FailureClusteringReportDto,
   FlywheelPromotionDto,
   JudgeCalibrationRunDto,
   PagedCalibrationRunsDto,
@@ -17,6 +19,10 @@ import {
   PromoteEvalResultCommand,
   PromoteRedTeamAttemptCommand,
   ProviderCatalogDto,
+  RagChunkDto,
+  RagDiagnosticResultDto,
+  RagRetrievalMode,
+  RagSuiteResultDto,
   RedTeamRunDto,
   RunCalibrationCommand,
   RunComparisonDto,
@@ -221,6 +227,84 @@ export class EvalDiffApiService {
 
   getTelemetrySummary(): Promise<TelemetrySummaryDto> {
     return firstValueFrom(this.http.get<TelemetrySummaryDto>('/api/v1/telemetry/summary'));
+  }
+
+  getRunFailureClusters(runId: string, similarityThreshold = 0.45): Promise<FailureClusteringReportDto> {
+    const encodedId = encodeURIComponent(runId);
+    const params = new URLSearchParams({ similarityThreshold: String(similarityThreshold) });
+    const path = `/api/v1/runs/${encodedId}/clusters?${params.toString()}`;
+    return this.tracedCall(
+      {
+        method: 'GET',
+        path,
+        actionTitle: 'Agrupar Falhas (Failure Clustering)',
+        explanation: 'EvalRunEndpoints -> FailureClusteringService -> centroides cosseno sob demanda sobre falhas persistidas.',
+        usedLayers: ['api', 'application', 'postgres'],
+        layerDetails: {
+          api: 'GET /api/v1/runs/{id}/clusters',
+          application: 'FailureClusteringService + IEmbeddingClient (Cosine Centroids)',
+          postgres: 'SELECT eval_runs + eval_case_results + test_cases'
+        }
+      },
+      () => firstValueFrom(this.http.get<FailureClusteringReportDto>(path, { observe: 'response' })),
+      (res) =>
+        `${res.totalFailedCases} falha(s) agrupada(s) em ${res.clusters.length} cluster(s) via ${res.embeddingProvider}.`
+    );
+  }
+
+  getRagCorpus(): Promise<RagChunkDto[]> {
+    return firstValueFrom(this.http.get<RagChunkDto[]>('/api/v1/rag/corpus'));
+  }
+
+  diagnoseRagQuery(command: DiagnoseRagQueryCommand): Promise<RagDiagnosticResultDto> {
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path: '/api/v1/rag/diagnose',
+        actionTitle: `Diagnóstico RAG (${command.retrievalMode ?? 'Hybrid'} · Top-${command.topK ?? 3})`,
+        explanation: 'RagEndpoints -> RagDiagnosticService -> HybridRetriever (Dense + BM25 RRF) + Classificador 2×2.',
+        usedLayers: ['api', 'application', 'evaluators'],
+        layerDetails: {
+          api: 'POST /api/v1/rag/diagnose',
+          application: 'HybridRetriever (Dense Cosine + Sparse BM25 via RRF k=60)',
+          evaluators: 'Context Recall + AP@K + Generation Faithfulness (2×2 Root-Cause)'
+        },
+        requestPayload: command
+      },
+      () => firstValueFrom(this.http.post<RagDiagnosticResultDto>('/api/v1/rag/diagnose', command, { observe: 'response' })),
+      (res) =>
+        `Diagnóstico RAG: ${res.diagnosis} | Recall ${(res.contextRecall * 100).toFixed(0)}% | Faithfulness ${(res.generationFaithfulness * 100).toFixed(0)}%.`
+    );
+  }
+
+  runRagDemoSuite(
+    simulateDegraded = false,
+    retrievalMode: RagRetrievalMode = 'Hybrid',
+    topK = 3
+  ): Promise<RagSuiteResultDto> {
+    const params = new URLSearchParams({
+      simulateDegraded: String(simulateDegraded),
+      retrievalMode,
+      topK: String(topK)
+    });
+    const path = `/api/v1/rag/suite?${params.toString()}`;
+    return this.tracedCall(
+      {
+        method: 'POST',
+        path,
+        actionTitle: simulateDegraded ? 'Suíte RAG Degradada (Retrieval vs. Hallucination)' : 'Suíte RAG Saudável (Hybrid RRF)',
+        explanation: 'RagEndpoints -> RagDiagnosticService.RunDemoSuiteAsync() -> avalia 4 cenários ponta a ponta a $0.',
+        usedLayers: ['api', 'application', 'evaluators'],
+        layerDetails: {
+          api: 'POST /api/v1/rag/suite',
+          application: `HybridRetriever (${retrievalMode}, Top-${topK})`,
+          evaluators: 'Context Recall + Faithfulness + 2×2 Root-Cause Classifier'
+        }
+      },
+      () => firstValueFrom(this.http.post<RagSuiteResultDto>(path, {}, { observe: 'response' })),
+      (res) =>
+        `Suíte RAG concluída: ${res.healthyCount}/${res.totalScenarios} Healthy · Gate: ${res.passedSuiteGate ? 'APROVADO' : 'BLOQUEADO'}.`
+    );
   }
 
   getRunById(runId: string): Promise<EvalRunDto> {

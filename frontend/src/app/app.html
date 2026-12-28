@@ -13,7 +13,7 @@
     <div class="sidebar-section">
       <div class="section-label-row">
         <label class="section-label" for="active-dataset-select">Dataset ativo</label>
-        <button type="button" class="link-btn" [disabled]="isRunningEval()" (click)="openNewDatasetModal()">
+        <button type="button" class="link-btn" [disabled]="isFormBusy()" (click)="openNewDatasetModal()">
           + Novo
         </button>
       </div>
@@ -22,7 +22,7 @@
         <select
           id="active-dataset-select"
           class="sidebar-select"
-          [disabled]="isRunningEval() || isLoadingDataset()"
+          [disabled]="isFormBusy()"
           [ngModel]="selectedDataset()?.id ?? ''"
           (ngModelChange)="selectDataset($event)"
         >
@@ -42,7 +42,7 @@
       }
     </div>
 
-    <!-- 3 Focused Views -->
+    <!-- Focused Navigation Views -->
     <nav class="sidebar-nav" aria-label="Navegação principal">
       <button
         type="button"
@@ -102,6 +102,17 @@
       <button
         type="button"
         class="nav-item"
+        [class.active]="activeView() === 'rag'"
+        [attr.aria-current]="activeView() === 'rag' ? 'page' : null"
+        (click)="activeView.set('rag')"
+      >
+        <span class="nav-icon" aria-hidden="true">🔍</span>
+        <span class="nav-text">RAG &amp; Vetores</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
         [class.active]="activeView() === 'cases'"
         [attr.aria-current]="activeView() === 'cases' ? 'page' : null"
         (click)="activeView.set('cases')"
@@ -154,6 +165,8 @@
           <h1>Calibração de Juiz (Cohen's Kappa)</h1>
         } @else if (activeView() === 'telemetry') {
           <h1>Telemetria OpenTelemetry GenAI &amp; Workers</h1>
+        } @else if (activeView() === 'rag') {
+          <h1>Diagnóstico RAG Híbrido (RRF) &amp; Vetores</h1>
         } @else if (activeView() === 'cases') {
           <h1>Cenários de Teste</h1>
         } @else {
@@ -195,12 +208,15 @@
         </div>
       }
 
-      @if (successBanner()) {
-        <div class="alert-success" role="status" aria-live="polite">
-          <span>{{ successBanner() }}</span>
-          <button type="button" aria-label="Dispensar aviso" (click)="successBanner.set(null)">×</button>
-        </div>
-      }
+      <div role="status" aria-live="polite" aria-atomic="true">
+        @if (successBanner()) {
+          <div class="alert-success">
+            <span>{{ successBanner() }}</span>
+            <button type="button" aria-label="Dispensar aviso" (click)="successBanner.set(null)">×</button>
+          </div>
+        }
+      </div>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ clusterStatusAnnouncement() }}</span>
 
       @if (isLoadingInitial()) {
         <div class="empty-card loading-state" role="status" aria-live="polite">
@@ -231,6 +247,11 @@
         />
       } @else if (activeView() === 'telemetry') {
         <app-telemetry />
+      } @else if (activeView() === 'rag') {
+        <app-rag-diagnostics
+          [providers]="effectiveProviders()"
+          (openXray)="xrayOpen.set(true)"
+        />
       } @else if (selectedDataset(); as ds) {
         @if (isLoadingDataset()) {
           <div class="inline-loading" role="status" aria-live="polite">
@@ -255,7 +276,7 @@
                   </span>
                   <select
                     name="modelName"
-                    [disabled]="isRunningEval()"
+                    [disabled]="isFormBusy()"
                     [attr.aria-invalid]="isTargetProviderUnconfigured() ? 'true' : null"
                     [attr.aria-describedby]="unconfiguredSelectionNotice() ? 'eval-provider-status' : null"
                     [ngModel]="selectedModel()"
@@ -275,7 +296,7 @@
                   <span>Modelo Juiz (LLM-as-a-Judge)</span>
                   <select
                     name="judgeModel"
-                    [disabled]="isRunningEval()"
+                    [disabled]="isFormBusy()"
                     [attr.aria-invalid]="isJudgeProviderUnconfigured() ? 'true' : null"
                     [attr.aria-describedby]="unconfiguredSelectionNotice() ? 'eval-provider-status' : null"
                     [ngModel]="selectedJudgeModel()"
@@ -298,7 +319,7 @@
                     type="text"
                     name="promptVersion"
                     maxlength="100"
-                    [disabled]="isRunningEval()"
+                    [disabled]="isFormBusy()"
                     [ngModel]="promptVersion()"
                     (ngModelChange)="promptVersion.set($event)"
                     required
@@ -329,7 +350,7 @@
                   <span>Trials por Cenário (pass&#64;k / pass^k)</span>
                   <select
                     name="trialsPerCase"
-                    [disabled]="isRunningEval() || isEnqueuingAsync()"
+                    [disabled]="isFormBusy()"
                     [attr.aria-invalid]="exceedsAsyncTrialBudget() ? 'true' : null"
                     aria-describedby="trial-budget-status"
                     [ngModel]="trialsPerCase()"
@@ -349,7 +370,7 @@
                     min="0"
                     max="1"
                     step="0.1"
-                    [disabled]="isRunningEval()"
+                    [disabled]="isFormBusy()"
                     [attr.aria-invalid]="isTemperatureInvalid() ? 'true' : null"
                     [attr.aria-describedby]="isTemperatureInvalid() ? 'eval-temp-error' : null"
                     [ngModel]="temperature()"
@@ -387,7 +408,7 @@
                 <textarea
                   name="systemPrompt"
                   rows="2"
-                  [disabled]="isRunningEval()"
+                  [disabled]="isFormBusy()"
                   [ngModel]="systemPrompt()"
                   (ngModelChange)="systemPrompt.set($event)"
                   required
@@ -552,10 +573,69 @@
             <section class="results-section">
               <div class="results-header">
                 <h2>Resultados por Cenário ({{ resultViewModels().length }})</h2>
-                <button type="button" class="link-btn" (click)="xrayOpen.set(true)">
-                  Ver fluxo no Raio-X →
-                </button>
+                <div class="result-footer-actions">
+                  @if (failedCaseCount() > 0 && !isSelectedRunActive()) {
+                    <button
+                      #clusterBtn
+                      type="button"
+                      class="btn-ghost btn-cluster"
+                      [disabled]="isLoadingClusters() || isFormBusy()"
+                      (click)="loadFailureClusters()"
+                    >
+                      @if (isLoadingClusters()) {
+                        <span class="spinner dark" aria-hidden="true"></span>
+                        <span>Agrupando falhas...</span>
+                      } @else if (failureClusterReport()) {
+                        <span aria-hidden="true">🧩</span>
+                        <span>Atualizar Clusters ({{ failedCaseCount() }})</span>
+                      } @else {
+                        <span aria-hidden="true">🧩</span>
+                        <span>Agrupar {{ failedCaseCount() }} Falha(s) em Clusters</span>
+                      }
+                    </button>
+                  }
+                  <button type="button" class="link-btn" (click)="xrayOpen.set(true)">
+                    Ver fluxo no Raio-X →
+                  </button>
+                </div>
               </div>
+
+              @if (clusterError()) {
+                <div class="alert-error" role="alert">
+                  <span>{{ clusterError() }}</span>
+                  <button type="button" aria-label="Dispensar erro de clustering" (click)="clusterError.set(null)">×</button>
+                </div>
+              }
+
+              @if (failureClusterReport(); as report) {
+                <div class="cluster-panel" role="region" aria-label="Clusters de falhas agrupados por similaridade">
+                  <div class="cluster-panel-head">
+                    <div>
+                      <strong>Failure Clustering ({{ report.clusters.length }} padrão(ões) em {{ report.totalFailedCases }} falha(s))</strong>
+                      <span class="cluster-meta">
+                        Provedor: <code>{{ report.embeddingProvider }}</code> · Threshold cosseno ≥ {{ report.similarityThreshold }}
+                      </span>
+                    </div>
+                    <button type="button" class="link-btn-muted" (click)="hideFailureClusters()">Ocultar</button>
+                  </div>
+
+                  <div class="cluster-grid">
+                    @for (cl of report.clusters; track cl.clusterId) {
+                      <article class="cluster-card">
+                        <div class="cluster-card-head">
+                          <span class="pill fail">Cluster #{{ cl.clusterId }} · {{ cl.count }} caso(s) ({{ formatSharePct(cl.sharePct) }})</span>
+                          <span class="pill">{{ cl.dominantEvaluator }}</span>
+                        </div>
+                        <h3 class="cluster-label">{{ cl.label }}</h3>
+                        <p class="cluster-medoid"><strong>Caso representativo (medoid):</strong> {{ cl.representativeInput }}</p>
+                        <p class="cluster-reason">{{ cl.commonFailureReason }}</p>
+                      </article>
+                    } @empty {
+                      <p class="hint-text">Nenhum padrão de falha agrupado para esta execução.</p>
+                    }
+                  </div>
+                </div>
+              }
 
               <div class="results-list">
                 @for (res of resultViewModels(); track res.id) {
@@ -752,16 +832,17 @@
             @if (runs().length > 0) {
               <div class="table-scroll">
                 <table class="clean-table">
+                  <caption class="sr-only">Histórico de execuções do dataset {{ ds.name }}</caption>
                   <thead>
                     <tr>
-                      <th>Prompt</th>
-                      <th>Modelo</th>
-                      <th>Status</th>
-                      <th>Pass Rate</th>
-                      <th>p95</th>
-                      <th>Custo</th>
-                      <th>Data</th>
-                      <th><span class="sr-only">Ação</span></th>
+                      <th scope="col">Prompt</th>
+                      <th scope="col">Modelo</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Pass Rate</th>
+                      <th scope="col">p95</th>
+                      <th scope="col">Custo</th>
+                      <th scope="col">Data</th>
+                      <th scope="col"><span class="sr-only">Ação</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -793,6 +874,7 @@
                           <button
                             type="button"
                             class="link-btn"
+                            [attr.aria-label]="'Abrir execução ' + item.promptVersion + ' (' + item.modelName + ')'"
                             (click)="openRunFromHistory(item.id); $event.stopPropagation()"
                           >
                             Abrir →

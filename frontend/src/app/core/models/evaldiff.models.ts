@@ -467,6 +467,105 @@ export interface TelemetrySummaryDto {
   genAi: GenAiTelemetrySnapshot;
 }
 
+export interface FailureClusterDto {
+  clusterId: number;
+  label: string;
+  count: number;
+  sharePct: number;
+  dominantEvaluator: string;
+  representativeInput: string;
+  commonFailureReason: string;
+  memberCaseIds: string[];
+  memberResultIds: string[];
+}
+
+export interface FailureClusteringReportDto {
+  evalRunId: string;
+  modelName: string;
+  promptVersion: string;
+  embeddingProvider: string;
+  similarityThreshold: number;
+  totalCases: number;
+  totalFailedCases: number;
+  clusters: FailureClusterDto[];
+}
+
+export type RagRetrievalMode = 'Hybrid' | 'Dense' | 'Sparse';
+export type RagDiagnosisCategory =
+  | 'Healthy'
+  | 'RetrievalFailure'
+  | 'GenerationHallucination'
+  | 'BothDegraded';
+
+export interface RagChunkDto {
+  id: string;
+  title: string;
+  category: string;
+  content: string;
+}
+
+export interface DiagnoseRagQueryCommand {
+  query: string;
+  actualAnswer: string;
+  topK?: number;
+  retrievalMode?: RagRetrievalMode;
+  expectedChunkIds?: string[] | null;
+  minRecallThreshold?: number;
+  minFaithfulnessThreshold?: number;
+  judgeModel?: string | null;
+}
+
+export interface RetrievedChunkScoreDto {
+  chunkId: string;
+  title: string;
+  category: string;
+  contentSnippet: string;
+  rrfScore: number;
+  denseSimilarity: number;
+  sparseBm25Score: number;
+  denseRank: number;
+  sparseRank: number;
+  isExpectedRelevant: boolean;
+}
+
+export interface RagDiagnosticResultDto {
+  query: string;
+  retrievalMode: RagRetrievalMode | (string & {});
+  embeddingProvider: string;
+  topK: number;
+  corpusSize: number;
+  contextRecall: number;
+  contextPrecision: number;
+  generationFaithfulness: number;
+  diagnosis: RagDiagnosisCategory | (string & {});
+  passedRagGate: boolean;
+  rootCauseSummary: string;
+  recommendation: string;
+  judgeVerdictReason?: string | null;
+  retrievedChunks: RetrievedChunkScoreDto[];
+}
+
+export interface RagSuiteScenarioDto {
+  code: string;
+  title: string;
+  result: RagDiagnosticResultDto;
+}
+
+export interface RagSuiteResultDto {
+  suiteName: string;
+  retrievalMode: string;
+  embeddingProvider: string;
+  totalScenarios: number;
+  healthyCount: number;
+  retrievalFailureCount: number;
+  generationHallucinationCount: number;
+  bothDegradedCount: number;
+  averageContextRecall: number;
+  averageFaithfulness: number;
+  passedSuiteGate: boolean;
+  scenarios: RagSuiteScenarioDto[];
+}
+
 export interface ProviderSelectGroup {
   providerId: string;
   label: string;
